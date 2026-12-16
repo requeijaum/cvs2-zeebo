@@ -1,7 +1,10 @@
 # Organização do repositório
 
 Estado verificado em 2026-12-16, depois da consolidação do port no próprio
-fork do decomp.
+fork do decomp. Repositório publicado (público):
+`https://github.com/requeijaum/cvs2-zeebo`, com **branch padrão `zeebo-port`**.
+`origin` aponta para esse repositório e `upstream` continua apontando para
+`gibletto/cvs2-naomi-dc`.
 
 ## Arranjo atual
 
@@ -29,8 +32,8 @@ acompanhar o upstream. O trabalho do port entra na branch `zeebo-port`:
 
 ```sh
 git branch -vv
-# main       -> upstream/main (gibletto/cvs2-naomi-dc)
-#* zeebo-port -> seus commits do port
+# main       -> upstream/main (6a1b6c2, branch pristine do upstream)
+#* zeebo-port -> origin/zeebo-port (commits do port; default no GitHub)
 ```
 
 Para sincronizar com o decomp original sem sujar a branch do port:
@@ -87,17 +90,11 @@ port.
 - [x] Organização consolidada neste repositório: código do port, docs,
       `README.md`, `todo.md`, `roadmap.md` e `.gitignore` estão na branch
       `zeebo-port`, no mesmo histórico do fork.
-- [ ] Revisar `git status` (deve estar limpo depois do commit inicial do
-      port) e conferir que não entraram artefatos:
+- [x] Repositório criado e publicado em `https://github.com/requeijaum/cvs2-zeebo`
+      (`origin`), com `zeebo-port` como branch padrão e `main` preservando o
+      commit do upstream. `git status` limpo.
+- [ ] Conferir que não entraram artefatos:
       `git ls-files | grep -Ei '\.(mod|elf|o|pak|chd|cue|gdi|bmp|log)$'`
-- [ ] Adicionar o remoto do seu GitHub e dar push na branch:
-      ```sh
-      # exemplo, depois de criar o repositório vazio no GitHub
-      git remote add origin git@github.com:requeijaum/cvs2-naomi-dc.git
-      git push -u origin zeebo-port
-      ```
-      (o remoto `origin` está livre; `upstream` já aponta para
-      `gibletto/cvs2-naomi-dc` e é o usado para sincronizar o decomp).
 - [ ] Opcional: sanitizar caminhos absolutos pessoais em
       `ports/port/zeebo/Makefile`, `ports/port/zeebo/README.md` e alguns
       docs (`/home/rafaelfrequiao/...`, `/media/rafaelfrequiao/...`). O
