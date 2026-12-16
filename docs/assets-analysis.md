@@ -5,11 +5,11 @@ All extracts stay on the SSD workspace.
 
 ## Inputs and extraction
 
-- Source: `/media/rafaelfrequiao/SSD500/cvs2_data/cvs2_dc_ateam.chd`
+- Source: `~/cvs2_data/cvs2_dc_ateam.chd`
   (SHA1 `7cb14fe4a4e705056a10a1610422728828b92bb7`, English-patched Dreamcast
   CHD).
 - `chdman extractcd -i ... -o cvs2_dc_ateam.cue -sb` completed successfully
-  into `/media/rafaelfrequiao/SSD500/cvs2_data/cvs2-gdi-extract/`.
+  into `~/cvs2_data/cvs2-gdi-extract/`.
 - Result is CUE + split BIN, not a `.gdi` file. Track files:
 
 | Track | CUE mode | Bytes | `file`/metadata |
@@ -25,7 +25,7 @@ cross-checked against the source metadata. The upstream DC reader uses
 position is a constraint when building or validating such a manifest.
 
 There is already a loose-file extraction from the same CHD at
-`/media/rafaelfrequiao/SSD500/cvs2_data/refrun/disc/`, produced by running the
+`~/cvs2_data/refrun/disc/`, produced by running the
 Linux reference port. It has 635 immediate directory entries (630 root files +
 5 subdirectories); a recursive count is 707 regular files including the CHD,
 706 excluding it. The payload excluding the CHD is 226,902,473 B; the tree
@@ -35,7 +35,7 @@ file count.
 
 - The upstream `dc_image_pack` function built `CVS2DISC.PAK` directly from the CHD
   (no GDI intermediary): 706 files, 221,584 KB, followed by its per-file CRC
-  readback check. Artifact: `/media/rafaelfrequiao/SSD500/cvs2_data/cvs2-m1-pack/CVS2DISC.PAK`,
+  readback check. Artifact: `~/cvs2_data/cvs2-m1-pack/CVS2DISC.PAK`,
   SHA-256 `5b4893fb4f0bc40f3b915198d6e0f5b4330fea9d2582c0ff48bacd50f17a7ad3`.
 - Independent pack audit found 706 entries, 45 index sectors, and `1ST_READ.BIN`
   at sector 110011 (2,387,249 bytes). Its extracted PAK bytes match the loose

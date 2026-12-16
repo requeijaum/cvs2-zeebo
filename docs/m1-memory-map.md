@@ -88,7 +88,7 @@ usa `HOST_RAM` com bounds, e as asserções comparam também `RAM_ADRS` à mesma
 - A PAK de teste foi produzido com `dc_image_pack` do próprio upstream, compilado
   contra `libchdr`, lendo diretamente o CHD (sem `.gdi` intermediário). O log
   reportou 706 arquivos e 221.584 KB; a função leu de volta cada arquivo e
-  conferiu CRC. PAK: `/media/rafaelfrequiao/SSD500/cvs2_data/cvs2-m1-pack/CVS2DISC.PAK`
+  conferiu CRC. PAK: `~/cvs2_data/cvs2-m1-pack/CVS2DISC.PAK`
   (SHA-256 `5b4893fb4f0bc40f3b915198d6e0f5b4330fea9d2582c0ff48bacd50f17a7ad3`).
 - Auditoria independente do índice: magic `CVS2 PACK 1`, 706 entradas, 45 setores
   de índice; entrada `1ST_READ.BIN` no setor 110011, 2.387.249 B. SHA-256 dos
@@ -147,7 +147,7 @@ físicos seguem sem medição.
 
 ## Build ARM do jogo (progresso)
 
-Em `/media/rafaelfrequiao/SSD500/cvs2_data/cvs2-m1-arm-gen` (fora do repo) há um
+Em `~/cvs2_data/cvs2-m1-arm-gen` (fora do repo) há um
 build CMake ARM com `arm-none-eabi-gcc`, `CMAKE_SYSTEM_NAME=Generic`,
 `CVS2_MISTER=ON`, `CVS2_RAM_SIZE=0x01000000`, `CVS2_DECOMP=upstream`. O alvo
 `dc_game` compilou os 353 objetos do jogo DC (`-march=armv6 -mcpu=arm1136j-s

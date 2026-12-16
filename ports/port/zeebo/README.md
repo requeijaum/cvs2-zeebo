@@ -12,7 +12,7 @@ make -C ports/port/zeebo all
 Defaults:
 
 - SDK: `~/projects/zeebo_demoscene/vendor` (`VENDOR=...` para alterar).
-- Saída: `/media/rafaelfrequiao/SSD500/cvs2_data/cvs2-m0-build/` (`OUT=...`).
+- Saída: `~/cvs2_data/cvs2-m0-build/` (`OUT=...`).
 - `arm-none-eabi-gcc` ARMv6 soft-float, linker script oficial `elf2mod.x`,
   `elf2mod.exe` via Wine, `AEEModGen.c`, `AEEAppGen.c`, e wrappers SDK
   `EGL_1x.c`, `GLES_1x.c`, `GLES_ext.c`.
@@ -24,7 +24,7 @@ estática de 16 MiB:
 ```sh
 make -C ports/port/zeebo mem16
 ZEEBX_CONSOLE_GL=1 make -C ports/port/zeebo mem16-run \
-  ZEEBX=/home/rafaelfrequiao/projects/zeebx-emu-copytex/target/release/zeebx
+  ZEEBX=~/projects/zeebx-emu-copytex/target/release/zeebx
 ```
 
 ## Verificado
@@ -51,10 +51,10 @@ ZEEBX_CONSOLE_GL=1 make -C ports/port/zeebo mem16-run \
   arena. A saída ARM real transformada compilou (`host_data.o`) e relinkou em
   `dc_brew.o` (3,69 MB). O objeto transformado agora é ligado e exercitado no HLE
   como descrito no gate M1 abaixo; o que resta é progresso até luta e validação física.
-- `dc_image_pack` do próprio upstream gerou `/media/rafaelfrequiao/SSD500/cvs2_data/cvs2-m1-pack/CVS2DISC.PAK`
+- `dc_image_pack` do próprio upstream gerou `~/cvs2_data/cvs2-m1-pack/CVS2DISC.PAK`
   diretamente de `cvs2_dc_ateam.chd`: 706 arquivos, 221.584 KB e verificação CRC
   de readback; SHA-256 `5b4893fb4f0bc40f3b915198d6e0f5b4330fea9d2582c0ff48bacd50f17a7ad3`.
-- File probe em `/media/rafaelfrequiao/SSD500/cvs2_data/cvs2-m1-ifile-probe/`:
+- File probe em `~/cvs2_data/cvs2-m1-ifile-probe/`:
   o build mem16 não compila mais `dc_gd.c` (GDFS) nem `cvs2_brew_image.c`.
   `cvs2_ifile_brew.c` abre o PAK via `IFileMgr`/`IFile` e fornece handles diretos
   (`open/read/seek/size/close`); `cvs2_dc_ifile.c` implementa `dc_gd_open/read_file/stop`

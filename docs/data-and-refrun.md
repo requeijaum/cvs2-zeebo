@@ -1,7 +1,7 @@
 # Dados de jogo e execução de referência (Linux 0.9.7)
 
-Workspace pesado (SSD): `/media/rafaelfrequiao/SSD500/cvs2_data/`
-(cartão `/media/rafaelfrequiao/ROMS` é exFAT montado read-only).
+Workspace pesado (SSD): `~/cvs2_data/`
+(cartão `~/ROMS` é exFAT montado read-only).
 
 ## Discos (CHD)
 

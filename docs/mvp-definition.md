@@ -13,7 +13,7 @@ O HLE já alcançou a luta, mas não houve partida completa, áudio ou validaç�
 física; medidas e limites em `m1-memory-map.md`.
 Branch: `zeebo-port` neste fork; remoto `upstream` do Git aponta para
 `gibletto/cvs2-naomi-dc`; SDK oficial BREW/Zeebo, não ZSDK.
-Dados grandes e builds: `/media/rafaelfrequiao/SSD500/cvs2_data/`.
+Dados grandes e builds: `~/cvs2_data/`.
 
 Fato primário de memória: o `ZeeboDeveloperGuide0.97.md` §5.1 diz que o heap
 BREW é limitado a 32 MB, que menos fica disponível para o jogo, e que o binário
@@ -198,7 +198,7 @@ plataforma M0**, não o MVP do jogo.
   - No build mem16 atual, `cvs2_game_stubs.c` fornece stubs fracos de `ADXT_*`; `cvs2_adxf_ifile.c` faz I/O de setores via IFile, mas não decodifica nem toca áudio. A lista do Makefile não liga AICA nem `IMedia`.
   - O Developer Guide 0.97 §9 documenta MIDI, IMA ADPCM, PCM e MP3: até quatro objetos MIDI e quatro codificados simultaneamente; MP3 usa apenas o decoder 1 e requer gestão de recursos quando combinado com outros formatos.
   - Os probes M0 test-only foram construídos pelo SDK oficial (`make audio-probe audio-probe-adpcm audio-probe-adpcm-buffer audio-probe-pcm audio-probe-pcm-fullpath audio-probe-pcm-buffer audio-probe-midi-buffer`, ClassID privado `0x0BE07C53`); todos passaram `AEEMod_Load` em 0 e zero VFP. O build M0 padrão, sem a flag, também passou.
-  - Com `MMD_FILE_NAME`, MIDI, IMA-WAV e PCM de teste retornaram `SetMediaData/Play = 0`, mas o HLE gerou silêncio (`-91 dB`). Com `MMD_BUFFER`, IFileMgr leu `TONE.WAV` (88.278 B), `TONE_ADPCM.WAV` (22.622 B) e `BGM.MID` (45.986 B): `AEECLSID_MEDIAPCM` tocou o tom com pico 0,125, `AEECLSID_MEDIAADPCM` com pico 0,128 e `AEECLSID_MEDIAMIDI` sintetizou o MIDI com pico 0,608 no `/home/rafaelfrequiao/projects/zeebx-emu-copytex/target/release/zeebx`. O PCM/IMA tocaram por 2 s e depois ficaram em -91 dB. Isso confirma a entrega em buffer e o mixer do HLE, não a saída física.
+  - Com `MMD_FILE_NAME`, MIDI, IMA-WAV e PCM de teste retornaram `SetMediaData/Play = 0`, mas o HLE gerou silêncio (`-91 dB`). Com `MMD_BUFFER`, IFileMgr leu `TONE.WAV` (88.278 B), `TONE_ADPCM.WAV` (22.622 B) e `BGM.MID` (45.986 B): `AEECLSID_MEDIAPCM` tocou o tom com pico 0,125, `AEECLSID_MEDIAADPCM` com pico 0,128 e `AEECLSID_MEDIAMIDI` sintetizou o MIDI com pico 0,608 no `~/projects/zeebx-emu-copytex/target/release/zeebx`. O PCM/IMA tocaram por 2 s e depois ficaram em -91 dB. Isso confirma a entrega em buffer e o mixer do HLE, não a saída física.
   - O teste ainda usa arquivos soltos no pacote M0, não o PAK do jogo. Próximo gate: entregar um asset CvS2 via `cvs2_ifile_brew`/PAK como `MMD_BUFFER`, mapear MLT/AFS e ligar os eventos reais. O ADX convertido anteriormente continua inconclusivo (ffmpeg avisou I/O error). `DPWWW/BGM.MID`, `DPETC/DP2SOUND.MLT` e `DPETC/VOICE.AFS` existem no inventário, mas MLT/AFS e eventos ainda não estão mapeados (`docs/assets-analysis.md`). Os testes de Double Dragon em `zeebo-lab`/Zeebulator são oracle/HLE, não prova de saída nativa BREW.
 - Medir CPU, underruns e latência somente depois de integrar áudio do jogo. O silenciamento temporário ajuda diagnóstico, mas não fecha a aceitação do MVP jogável.
 - Gate: um teste determinístico atravessa seleção → luta → vitória/fim, com

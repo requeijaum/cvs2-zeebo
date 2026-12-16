@@ -59,10 +59,9 @@ git rebase upstream/main     # na branch zeebo-port, se quiser rebasear
 ## O que foi movido para fora do repositório
 
 As conversas pessoais que originaram o projeto **não são versionadas**.
-Cópias locais estão em:
-
-- `/home/rafaelfrequiao/projects/cvs2-zeebo-private/notes/qwen-chat-export.txt`
-- `/home/rafaelfrequiao/projects/cvs2-zeebo-private/notes/chat-export-1797373438327.json`
+Cópias locais estão em um diretório irmão fora do repo, por exemplo
+`../cvs2-zeebo-private/notes/qwen-chat-export.txt` e
+`../cvs2-zeebo-private/notes/chat-export-1797373438327.json`.
 
 Elas saíram do repositório; o README apenas menciona que o brief original é
 uma conversa não versionada. Se quiser publicá-las no futuro, copie de volta
@@ -95,18 +94,20 @@ port.
       commit do upstream. `git status` limpo.
 - [ ] Conferir que não entraram artefatos:
       `git ls-files | grep -Ei '\.(mod|elf|o|pak|chd|cue|gdi|bmp|log)$'`
-- [ ] Opcional: sanitizar caminhos absolutos pessoais em
-      `ports/port/zeebo/Makefile`, `ports/port/zeebo/README.md` e alguns
-      docs (`/home/rafaelfrequiao/...`, `/media/rafaelfrequiao/...`). O
-      Makefile aceita `VENDOR=`, `OUT=`, `GAME_OBJ=`, `GAME_DEFSYMS=` e
-      `ZEEBX=`; documente os overrides em vez de depender do caminho local.
+- [x] Caminhos absolutos pessoais sanitizados nos arquivos versionados;
+      os caminhos reais desta máquina ficam em
+      `ports/port/zeebo/local.mk` (ignorado pelo git) e podem ser
+      sobrescritos por `VENDOR=`, `OUT=`, `GAME_OBJ=`, `GAME_DEFSYMS=`,
+      `ZEEBX=` e `CVS2_DATA=`.
+- [x] Workflows do upstream removidos (`.github/workflows/`): não se aplicam
+      ao port Zeebo e rodariam builds de 3DS/PSP/PC no fork.
 - [ ] Manter o aviso AGPL-3.0 no README/LICENSE; o código do decomp é
       AGPL-3.0 e o port é derivado dele.
 
 ## Observação sobre docs antigos
 
 Os estudos (`docs/study-*.md`, `docs/m1-memory-map.md`, etc.) são um diário
-técnico das rodadas; alguns ainda citam caminhos locais de máquina
-(`/media/rafaelfrequiao/SSD500/...`, `~/projects/...`) que são esperados neste
-ambiente e não fazem parte do código. Os caminhos de código do repositório
-já foram ajustados para a raiz do fork (`ports/port/zeebo/`, `src/`, etc.).
+técnico das rodadas; alguns ainda citam caminhos locais genéricos
+(`~/cvs2_data/...`, `~/projects/...`) que são exemplos de ambiente e não
+fazem parte do código. Os caminhos de código do repositório foram ajustados
+para a raiz do fork (`ports/port/zeebo/`, `src/`, etc.).

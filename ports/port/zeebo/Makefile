@@ -1,13 +1,17 @@
 # M0 platform probe for the official Zeebo/BREW SDK; not the game port yet.
 # Build products default to the user's SSD workspace, outside the source tree.
+# Override paths by environment/make vars; a local.mk (gitignored) can hold
+# machine-specific paths without touching versioned defaults.
+-include $(CURDIR)/local.mk
 
 APP       := cvs2z_m0
 CLASS_ID  := 0x0BE07C52
-VENDOR   ?= /home/rafaelfrequiao/projects/zeebo_demoscene/vendor
-OUT      ?= /media/rafaelfrequiao/SSD500/cvs2_data/cvs2-m0-build
-GAME_OBJ ?= /media/rafaelfrequiao/SSD500/cvs2_data/cvs2-m1-arm-gen/gen/dc-brew/dc_brew.o
-GAME_DEFSYMS ?= /media/rafaelfrequiao/SSD500/cvs2_data/cvs2-m1-arm-gen/gen/dc-brew/host_defsyms.rsp
-ZEEBX    ?= /home/rafaelfrequiao/.local/bin/zeebx
+CVS2_DATA ?= $(HOME)/cvs2_data
+VENDOR   ?= $(HOME)/projects/zeebo_demoscene/vendor
+OUT      ?= $(CVS2_DATA)/cvs2-m0-build
+GAME_OBJ ?= $(CVS2_DATA)/cvs2-m1-arm-gen/gen/dc-brew/dc_brew.o
+GAME_DEFSYMS ?= $(CVS2_DATA)/cvs2-m1-arm-gen/gen/dc-brew/host_defsyms.rsp
+ZEEBX    ?= zeebx
 CC        = arm-none-eabi-gcc
 LD        = arm-none-eabi-ld
 NM        = arm-none-eabi-nm
@@ -39,14 +43,14 @@ AUDIO_PROBE_FORMAT ?= midi
 AUDIO_PROBE_FULLPATH ?= 0
 AUDIO_PROBE_BUFFER ?= 0
 AUDIO_PROBE_PAK ?= 0
-AUDIO_PROBE_OUT ?= /media/rafaelfrequiao/SSD500/cvs2_data/cvs2-audio-probe
-AUDIO_ADPCM_OUT ?= /media/rafaelfrequiao/SSD500/cvs2_data/cvs2-audio-adpcm-probe
-AUDIO_ADPCM_BUFFER_OUT ?= /media/rafaelfrequiao/SSD500/cvs2_data/cvs2-audio-adpcm-buffer-probe
-AUDIO_PCM_OUT ?= /media/rafaelfrequiao/SSD500/cvs2_data/cvs2-audio-pcm-probe
-AUDIO_PCM_FULLPATH_OUT ?= /media/rafaelfrequiao/SSD500/cvs2_data/cvs2-audio-pcm-fullpath-probe
-AUDIO_PCM_BUFFER_OUT ?= /media/rafaelfrequiao/SSD500/cvs2_data/cvs2-audio-pcm-buffer-probe
-AUDIO_MIDI_BUFFER_OUT ?= /media/rafaelfrequiao/SSD500/cvs2_data/cvs2-audio-midi-buffer-probe
-AUDIO_MIDI_PAK_OUT ?= /media/rafaelfrequiao/SSD500/cvs2_data/cvs2-audio-midi-pak-probe
+AUDIO_PROBE_OUT ?= $(CVS2_DATA)/cvs2-audio-probe
+AUDIO_ADPCM_OUT ?= $(CVS2_DATA)/cvs2-audio-adpcm-probe
+AUDIO_ADPCM_BUFFER_OUT ?= $(CVS2_DATA)/cvs2-audio-adpcm-buffer-probe
+AUDIO_PCM_OUT ?= $(CVS2_DATA)/cvs2-audio-pcm-probe
+AUDIO_PCM_FULLPATH_OUT ?= $(CVS2_DATA)/cvs2-audio-pcm-fullpath-probe
+AUDIO_PCM_BUFFER_OUT ?= $(CVS2_DATA)/cvs2-audio-pcm-buffer-probe
+AUDIO_MIDI_BUFFER_OUT ?= $(CVS2_DATA)/cvs2-audio-midi-buffer-probe
+AUDIO_MIDI_PAK_OUT ?= $(CVS2_DATA)/cvs2-audio-midi-pak-probe
 ifeq ($(AUDIO_PROBE_BUILD),1)
 APP := cvs2z_audio_probe
 CLASS_ID := 0x0BE07C53

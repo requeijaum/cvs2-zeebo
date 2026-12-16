@@ -10,3 +10,6 @@ build-*/
 *.wav
 *.pyc
 __pycache__/
+
+# machine-local make overrides
+local.mk
