@@ -32,18 +32,33 @@ Concluído e comprovado no HLE:
 - M1: arena DC de 16 MiB relocável, PAK/IFile, shim `gdFs*`, ADXF sobre
   IFile, `dc_init` lendo `1ST_READ.BIN` (2.387.249 B, FNV `c8013fd9`),
   `dc_program.reloc` com 1.874 slots, corrotina do jogo e loop por timer.
-- O jogo chega a HUD/banner FIGHT via Start/B1 (~205 s) sem fault.
+- No build pós-fix, uma rota HLE por `--keys` chegou a combate Ryu vs. Rolento
+  aos 215 s; HUD/First Attack visíveis. Os lutadores apareciam sobrepostos no
+  centro sem palco 3D — causa corrigida: o stub fraco `sqrtf` retornava 0 e
+  impedia o `sqrtf` de `libm.a`; removido, o palco 3D, os lutadores separados
+  (Ryu à esquerda, Morrigan à direita) e o HUD completo aparecem na captura
+  default (`$CVS2_DATA/cvs2-m0-default-sqrtfix-215s.bmp`). Não é partida
+  completa nem A/B fixa.
 - Áudio por `MMD_BUFFER` no HLE: PCM (pico ~0,125), IMA ADPCM (~0,127) e
-  MIDI (~0,61); `MMD_FILE_NAME` ficou silencioso nos probes de WAV.
+  MIDI (~0,61); `MMD_FILE_NAME` ficou silencioso nos probes de WAV. O novo
+  `audio-probe-midi-pak` também leu `DPWWW/BGM.MID` (45.986 B) do
+  `CVS2DISC.PAK` via IFile/PAK e tocou 8 s de captura não silenciosa
+  (mean −26,2 dB; peak −6,1 dB). Isso prova o adaptador PAK→MMD_BUFFER no
+  HLE, não a música da luta nem o console.
 
 Pendências que bloqueiam o MVP:
-- palco preto ou distorcido; HUD/portraits com artefatos;
+- cena de luta visível no HLE, mas ainda sem A/B fixo Linux×HLE da luta nem
+  contadores `RD_FRAME` comparados; HUD/portraits têm textos/valores a conferir;
 - nenhuma luta completa;
-- áudio do jogo não integrado;
+- áudio do jogo não integrado (o adaptador PAK→MMD_BUFFER foi provado com MIDI,
+  ainda não há BGM de luta/SFX/voz);
 - sem validação física de heap/GLES/input/cadência;
-- timer de 28 ms rearmado no fim do callback (pacing incorreto);
-- `.mod` de 23,85 MB contra 32 MiB de heap (margem teórica ~9,7 MB) e
-  buffers de debug no BSS;
+- Timer start-to-start e instrumentação por fase implementados. HLE leve mediu
+  ~28 ms; em janela de luta de 70 callbacks, `avg_period_us=242260`,
+  `work_ms=16913` (`game_ms=1915`, `rd_submit_ms=14439`, `swap_ms=559`). Falta validar no Zeebo e
+  reconciliar lógica de ~59,94 Hz com o limite de 35 FPS exibidos do guia.
+- `.mod` padrão de 22,88 MB contra 32 MiB (margem teórica 10,18 MiB), sem
+  medição física; `mem16-smoke` separado ainda mede 23.853.932 B;
 - capturas não determinísticas (seleção de palco/personagens varia).
 
 ## Estratégia
@@ -66,25 +81,41 @@ Objetivo: todo experimento passa a ser comparável e o tempo do jogo passa a
 ser medido corretamente.
 
 Entregáveis:
-- clock/RTC fixo no build Zeebo, equivalente ao `CVS2_CLOCK` do Linux;
-- input por número de frame (estilo `CVS2_PRESS`);
-- `CVS2_DEBUG_FIGHT` ou mecanismo equivalente para entrar direto numa luta
+- [x] Clock/RTC M1 com assinaturas corretas; `CVS2_CLOCK` é Unix UTC como
+  no Linux, com avanço por `host_time_us()`/frame. HLE: `946684800` →
+  2000-01-01 00:00:00, dow 6, Shinobi count 1.577.836.800.
+- [x] Input por frame via `CVS2_PRESS` no build de teste: P1 `start`, direções
+  e `b1`–`b6`, 5 frames por evento; ignora IHID, usa diretório hashado.
+- [x] Referência Linux 0.9.7 e comparação HLE no frame 253 de créditos, com
+  clock/input fixos: 295.012/307.200 pixels RGB exatos após normalizar BMP 32/24-bit,
+  diferença máxima de canal 1/255; a cena é créditos ATEAM, não luta.
+- [ ] `CVS2_DEBUG_FIGHT` ou mecanismo equivalente para entrar direto numa luta
   fixa, sem 195 s de menus;
-- agendador de timer com período contado do início do tique e acumulador
-  de fração (16/17/17/16 ms) se a lógica pedir 60 Hz;
-- telemetria de jogo/GL/swap/quadros/período do timer/RAM;
-- captura de referência no Linux 0.9.7 para o mesmo frame N;
-- remoção do `smoke_frame` (~969 KB) do build de release (o `first_frame`
-  de `rd.c` é o RD_FRAME real do jogo e fica).
+- [x] M0 rearma o timer start-to-start: mantém 28 ms solicitados e subtrai o
+  tempo já gasto no callback; HLE mede janelas de 70 timers/70 `game_waits`,
+  média 28.000–28.028 µs. O M0 também registra ticks, swaps e waits do jogo.
+- [x] Medir trabalho do callback, game step, submissão GLES e swap. Em combate,
+  `rd_submit_ms` dominou; isso mede custo CPU/submissão do backend, não GPU.
+- [ ] Reconciliar a lógica DC (~59,94 Hz) com a recomendação de 35 FPS do guia;
+  ainda não há decisão nem medição física para separar lógica e apresentação.
+- [x] Captura Linux/HLE de créditos, frame 253; [ ] capturar a mesma cena de
+  luta e obter contadores `RD_FRAME` (o Linux `CVS2_FRAMELOG` atual não os grava).
+- [x] R0: remover `smoke_frame` (~969 KB) do build M1 padrão; teste de smoke
+  separado em `mem16-smoke`/`mem16-smoke-run`. O build padrão mede 22.880.236 B,
+  o teste smoke 23.853.932 B (diferença medida 973.696 B); `first_frame` fica
+  porque é o `RD_FRAME` real do jogo.
 
 Gate R0:
-- duas execuções no HLE mostram a mesma cena no mesmo frame lógico;
-- log distingue Hz lógico de Hz apresentado;
+- [x] duas execuções no HLE repetem a mesma captura de boot/menu com hash
+  idêntico; a repetição de luta ainda não foi provada;
+- [x] log registra timers, game waits, swaps e período efetivo, permitindo
+  distinguir ritmo lógico/apresentado no HLE;
 - existe evidência de heap no aparelho físico (ou o teste está agendado e
   bloqueando as fases de áudio/memória).
 
-Riscos: `syTmr*` sintético pode mascarar o tempo real; confirmar quantos
-`nlWaitVSync` o jogo consome por quadro antes de ajustar o período.
+Riscos: `syTmr*` sintético pode mascarar o tempo real; HLE mediu um
+`nlWaitVSync` por callback, mas é preciso confirmar no aparelho. A janela pesada
+em combate passa muito de 28 ms; a divisão game/submit/swap já está instrumentada.
 
 ### Fase R1 — Renderer: vertical slice visual
 
@@ -207,16 +238,19 @@ Gate R5:
 
 ## Riscos principais
 
-1. Heap físico de 32 MiB com `.mod` de 23,85 MB: medir cedo; mitigar com
-   remoção de BSS de debug, cache limitado, MP3 (não IMA grande) e, se
-   necessário, overlays SA1.
+1. Heap físico de 32 MiB com `.mod` padrão de 22,88 MB (margem teórica
+   10,18 MiB): medir cedo; mitigar com cache limitado, MP3 (não IMA grande)
+   e, se necessário, overlays SA1.
 2. Renderer visual: a causa ainda não isolada; mitigar com cena
    determinística + oráculo Linux + caso mínimo RD_SCENE.
 3. Áudio: `MMD_FILE_NAME` silencioso em WAV no HLE e limite de 4 objetos;
    mitigar testando MP3 por arquivo, usando `MMD_BUFFER` para IMA e
    validando por captura.
-4. Pacing: lógica do CvS2 ~59,94 Hz contra timer de 28 ms; corrigir com
-   acumulador/período do início do tique e medir.
+4. Pacing/render: start-to-start está instrumentado; a janela de luta HLE gastou
+   `rd_submit_ms=14439` de `work_ms=16913` em `cvs2_rd_gles_draw_frame`. Isso aponta o backend de
+   submissão como gargalo no HLE, não identifica tempo de GPU. Ainda falta
+   corrigir a cena (stage ausente, personagens sobrepostos), comparar com Linux,
+   reconciliar ~59,94 Hz lógico/35 FPS do guia e validar no aparelho.
 5. Dispersão de escopo: não adicionar features/modos antes de uma luta
    completa; seguir os atalhos declarados em `todo.md`.
 6. Licença: decomp CvS2 é AGPL-3.0; port SA1 não declara licença — usar

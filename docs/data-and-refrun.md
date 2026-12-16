@@ -13,6 +13,12 @@ Workspace pesado (SSD): `~/cvs2_data/`
 Cartão também tem `arcade/cvs2.zip` e `arcade/cvs2mf.zip` (8.333.788 B, 33 arquivos,
 PIC `317-5078-com.pic`), mas **não tem CHD arcade** (gdl-0007a/0008).
 
+No workspace de dados há ainda `Capcom vs. SNK 2 - Mark of the Millennium 2001 (USA).zip`
+(`173.525.067 B`, ISO9660 *cooked* de `224.133.120 B`, SHA-1 `13d4df923e9e741f481d72199ca1713efe8a3f60`),
+contendo `SLUS_202.46` (`4.854.308 B`, ELF32 MIPS R5900 não stripped) e
+`PS2/AFS00..03.AFS`; a auditoria de símbolos, stubs e inventário parcial dos AFS está em
+`docs/study-05-ps2-symbol-reference.md`.
+
 ## Referência: port oficial Linux 0.9.7 (AppImage i686)
 
 - Baixado em `tools/cvs2-linux/cvs2-linux-0.9.7.tar.gz` (sha256 OK) e extraído
@@ -32,10 +38,42 @@ PIC `317-5078-com.pic`), mas **não tem CHD arcade** (gdl-0007a/0008).
   Log: `renderer: soft (as asked)`, `dc mode, from .../disc`, `exit ... 60.43 a second`
   (jogo 0.29 ms, draw 1.43 ms por frame no soft).
 - `CVS2_PRESS=100:start` avança do aviso de memory card para as telas seguintes;
+  cada evento `n:key` mantém P1 por 5 frames a partir de `n` (contador `presented`,
+  iniciado em zero). O build Zeebo de teste aceita o mesmo formato e aplica as
+  teclas ao contador de waits lógicos do M1; veja `ports/port/zeebo/README.md`.
   `shot_399.bmp` mostra a tela de créditos da equipe de tradução (ATEAM:
   Derek Pascarella, Duralumin, Jesuszilla, hasnopants, Tortita, Justin Gibbins,
   rob2d, Silentscope) — ou seja, o CHD do cartão é mesmo o patch EN.
 - `refrun/cvs2.cfg` gerado com as 27 chaves comentadas (doc de settings).
+
+## Captura de referência Linux/HLE (frame de créditos)
+
+A referência foi produzida com o ATEAM Dreamcast, renderer software e input/clock
+fixos. O diretório `$CVS2_DATA/cvs2-linux-ref-fixedclock-100start-253f/` contém
+`shot_253.bmp`, `frame.log` e o serial log. `CVS2_FRAMELOG` recebe um caminho de
+arquivo (não um booleano); passar `1` cria um arquivo literalmente chamado `1`.
+
+```sh
+: "${CVS2_DATA:?export CVS2_DATA to your CVS2 data workspace}"
+OUT="$CVS2_DATA/cvs2-linux-ref-fixedclock-100start-253f"
+cd "$OUT"
+LD_LIBRARY_PATH="$OUT${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+CVS2_CLOCK=946684800 CVS2_FPS=36 CVS2_FRAMES=253 \
+CVS2_PRESS=100:start CVS2_SHOT=100,253 CVS2_FRAMELOG="$OUT/frame.log" \
+./cvs2 --dc
+```
+
+O frame 253 do Linux tem hash FNV `2482E08D` em `frame.log`. `CVS2_FPS=36` é só
+cadência sintética da captura, próxima do timer de 28 ms do M1; não representa
+FPS físico nem prova equivalência do relógio. Comparado ao
+`fixed_clock_press100_run_a.bmp` do HLE (`CVS2_CLOCK=946684800`,
+`CVS2_PRESS=100:start`), ambos são 640×480 e têm 253 apresentações registradas.
+Após normalização RGB, 295.012 de 307.200 pixels são idênticos, erro absoluto
+médio por canal 0,0288/255 e máximo 1. A imagem é a tela de créditos da tradução
+ATEAM, não combate; o mesmo número de apresentações não prova igualdade de
+`RD_FRAME`/estado lógico. O Linux `frame.log` não registra contadores `RD_FRAME`;
+referência de luta e contadores ainda pendentes.
 
 ## Ferramentas
 

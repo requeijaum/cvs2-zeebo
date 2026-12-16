@@ -51,6 +51,9 @@ AUDIO_PCM_FULLPATH_OUT ?= $(CVS2_DATA)/cvs2-audio-pcm-fullpath-probe
 AUDIO_PCM_BUFFER_OUT ?= $(CVS2_DATA)/cvs2-audio-pcm-buffer-probe
 AUDIO_MIDI_BUFFER_OUT ?= $(CVS2_DATA)/cvs2-audio-midi-buffer-probe
 AUDIO_MIDI_PAK_OUT ?= $(CVS2_DATA)/cvs2-audio-midi-pak-probe
+MEM16_GLES_SMOKE ?= 0
+CVS2_CLOCK ?=
+CVS2_PRESS ?=
 ifeq ($(AUDIO_PROBE_BUILD),1)
 APP := cvs2z_audio_probe
 CLASS_ID := 0x0BE07C53
@@ -87,7 +90,13 @@ ELF     := $(OUT)/$(APP).elf
 MOD     := $(OUT)/$(APP).mod
 MIF     := $(OUT)/$(APP).mif
 MEM16_APP := $(APP)_mem16
-MEM16_DIR := $(OUT)/mem16
+MEM16_CLOCK_SUFFIX := $(if $(strip $(CVS2_CLOCK)),-clock-$(CVS2_CLOCK),)
+MEM16_CLOCK_FLAGS := $(if $(strip $(CVS2_CLOCK)),-DCVS2Z_FIXED_CLOCK_EPOCH=$(CVS2_CLOCK),)
+MEM16_PRESS_SUFFIX := $(if $(strip $(CVS2_PRESS)),-press-$(shell printf '%s' '$(CVS2_PRESS)' | sha256sum | cut -c1-8),)
+MEM16_PRESS_FLAGS := $(if $(strip $(CVS2_PRESS)),-DCVS2Z_PRESS_SCRIPT=\"$(CVS2_PRESS)\",)
+MEM16_DIR := $(OUT)/mem16$(if $(filter 1,$(MEM16_GLES_SMOKE)),-smoke,)$(MEM16_CLOCK_SUFFIX)$(MEM16_PRESS_SUFFIX)
+HOST_CC ?= cc
+FRAME_INPUT_TEST := $(OUT)/test_frame_input
 MEM16_POSIX_HEADER ?= $(HOME)/.hermes/cache/scratch/cvs2-m1-posix-headers.h
 MEM16_M0_OBJ := $(MEM16_DIR)/m0_mem16.o
 MEM16_PAK_OBJ := $(MEM16_DIR)/cvs2_pak_brew.o
@@ -103,14 +112,25 @@ MEM16_RD_GLES_OBJ := $(MEM16_DIR)/cvs2_rd_gles.o
 MEM16_DC_IFILE_OBJ := $(MEM16_DIR)/cvs2_dc_ifile.o
 MEM16_LIBC_OBJ := $(MEM16_DIR)/cvs2_brew_libc_probe.o
 MEM16_GAME_STUBS_OBJ := $(MEM16_DIR)/cvs2_game_stubs.o
+MEM16_RTC_OBJ := $(MEM16_DIR)/cvs2_rtc_brew.o
+MEM16_PRESS_OBJ := $(MEM16_DIR)/cvs2_frame_input.o
 MEM16_GAME_OBJ := $(MEM16_DIR)/dc_brew.o
 MEM16_GAME_BOARD_OBJ := $(MEM16_DIR)/cvs2_game_board.o
+MEM16_GAME_BOARD_FLAGS ?=
+MEM16_RENDER_FLAGS ?=
 MEM16_CORO_OBJ := $(MEM16_DIR)/coro_arm.o
 MEM16_MAPLE_OBJ := $(MEM16_DIR)/maple.o
 MEM16_DC_BOARD_OBJ := $(MEM16_DIR)/dc_board.o
 MEM16_DC_PROBE_OBJ := $(MEM16_DIR)/dc_board_brew_probe.o
-MEM16_OBJECTS := $(MEM16_M0_OBJ) $(MEM16_PAK_OBJ) $(MEM16_IFILE_OBJ) $(MEM16_GDFS_IFILE_OBJ) $(MEM16_ADXF_IFILE_OBJ) $(MEM16_NL_OBJECTS) $(MEM16_GLES_SMOKE_OBJ) $(MEM16_RD_GLES_OBJ) $(MEM16_LIBC_OBJ) $(MEM16_GAME_STUBS_OBJ) $(MEM16_GAME_OBJ) $(MEM16_GAME_BOARD_OBJ) $(MEM16_CORO_OBJ) $(MEM16_MAPLE_OBJ) \
+MEM16_OBJECTS := $(MEM16_M0_OBJ) $(MEM16_PAK_OBJ) $(MEM16_IFILE_OBJ) $(MEM16_GDFS_IFILE_OBJ) $(MEM16_ADXF_IFILE_OBJ) $(MEM16_NL_OBJECTS) $(MEM16_RD_GLES_OBJ) $(MEM16_LIBC_OBJ) $(MEM16_GAME_STUBS_OBJ) $(MEM16_RTC_OBJ) $(MEM16_GAME_OBJ) $(MEM16_GAME_BOARD_OBJ) $(MEM16_CORO_OBJ) $(MEM16_MAPLE_OBJ) \
                  $(MEM16_DC_BOARD_OBJ) $(MEM16_DC_IFILE_OBJ) $(MEM16_DC_PROBE_OBJ) $(filter-out $(OUT)/m0.o,$(OBJECTS))
+ifeq ($(MEM16_GLES_SMOKE),1)
+MEM16_OBJECTS += $(MEM16_GLES_SMOKE_OBJ)
+MEM16_GLES_SMOKE_FLAGS := -DCVS2Z_GLES_SMOKE
+endif
+ifneq ($(strip $(CVS2_PRESS)),)
+MEM16_OBJECTS += $(MEM16_PRESS_OBJ)
+endif
 MEM16_GAME_LD_DEFSYMS := $(shell sed 's/^-Wl,--defsym,/--defsym=/' "$(GAME_DEFSYMS)")
 MEM16_ELF := $(MEM16_DIR)/$(MEM16_APP).elf
 MEM16_MOD := $(MEM16_DIR)/$(MEM16_APP).mod
@@ -119,7 +139,7 @@ MEM16_MIF := $(MEM16_DIR)/$(MEM16_APP).mif
 LIBGCC_DIR := $(dir $(shell $(CC) -march=armv6 -mcpu=arm1136j-s -mfloat-abi=soft -print-libgcc-file-name))
 MEM16_LIBM := $(shell $(CC) -print-file-name=libm.a)
 
-.PHONY: all clean check run info mem16 mem16-run gen-host-brew-test audio-probe audio-probe-adpcm audio-probe-adpcm-buffer audio-probe-pcm audio-probe-pcm-fullpath audio-probe-pcm-buffer audio-probe-midi-buffer
+.PHONY: all clean check run info mem16 mem16-smoke mem16-run mem16-smoke-run gen-host-brew-test test-frame-input audio-probe audio-probe-adpcm audio-probe-adpcm-buffer audio-probe-pcm audio-probe-pcm-fullpath audio-probe-pcm-buffer audio-probe-midi-buffer audio-probe-midi-pak
 all: $(MOD) $(MIF) check
 
 $(OUT):
@@ -153,9 +173,9 @@ $(MIF): tools/gen_mif.py
 $(MEM16_DIR):
 	mkdir -p "$@"
 
-$(MEM16_M0_OBJ): m0.c cvs2_pak_brew.h cvs2_ram_brew.h cvs2_gles_smoke.h cvs2z_m0.bid ../include/naomi_host.h \
+$(MEM16_M0_OBJ): m0.c cvs2_pak_brew.h cvs2_ram_brew.h cvs2_gles_smoke.h cvs2_frame_input.h cvs2z_m0.bid ../include/naomi_host.h \
                 ../include/port_prefix.h ../include/naomi_state.h ../include/naomi_input.h ../../../include/system.h | $(MEM16_DIR)
-	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) -DCVS2Z_M0_MEM16 -DCVS2Z_GLES_SMOKE $< -o $@
+	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) -DCVS2Z_M0_MEM16 $(MEM16_GLES_SMOKE_FLAGS) $(MEM16_PRESS_FLAGS) $< -o $@
 
 $(MEM16_PAK_OBJ): cvs2_pak_brew.c cvs2_pak_brew.h | $(MEM16_DIR)
 	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) -DCVS2Z_M0_MEM16 $< -o $@
@@ -204,7 +224,7 @@ $(MEM16_GLES_SMOKE_OBJ): cvs2_gles_smoke.c cvs2_gles_smoke.h cvs2_rd_gles.h ../r
 	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) -I$(CURDIR)/../render -DCVS2Z_M0_MEM16 -DCVS2_ZEEBO $< -o $@
 
 $(MEM16_RD_GLES_OBJ): cvs2_rd_gles.c cvs2_rd_gles.h ../render/rd_list.h ../render/rd.h | $(MEM16_DIR)
-	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) -I$(CURDIR)/../render -DCVS2Z_M0_MEM16 -DCVS2_ZEEBO $< -o $@
+	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) -I$(CURDIR)/../render -DCVS2Z_M0_MEM16 -DCVS2_ZEEBO $(MEM16_RENDER_FLAGS) $< -o $@
 
 $(MEM16_LIBC_OBJ): cvs2_brew_libc_probe.c cvs2_brew_clock_compat.h ../include/frame_log.h | $(MEM16_DIR)
 	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) -DCVS2Z_M0_MEM16 $< -o $@
@@ -212,13 +232,19 @@ $(MEM16_LIBC_OBJ): cvs2_brew_libc_probe.c cvs2_brew_clock_compat.h ../include/fr
 $(MEM16_GAME_STUBS_OBJ): cvs2_game_stubs.c | $(MEM16_DIR)
 	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) -DCVS2Z_M0_MEM16 $< -o $@
 
+$(MEM16_RTC_OBJ): cvs2_rtc_brew.c ../../../include/shinobi.h ../include/naomi_host.h | $(MEM16_DIR)
+	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) $(MEM16_CLOCK_FLAGS) $< -o $@
+
+$(MEM16_PRESS_OBJ): cvs2_frame_input.c cvs2_frame_input.h ../../../include/shinobi.h | $(MEM16_DIR)
+	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) $< -o $@
+
 $(MEM16_GAME_OBJ): $(GAME_OBJ) | $(MEM16_DIR)
 	$(OBJCOPY) --remove-section=.ARM.exidx --remove-section=.ARM.extab $< $@
 
 $(MEM16_GAME_BOARD_OBJ): cvs2_game_board.c ../sys/coro.h ../../../include/nl.h ../render/rd.h ../render/rd_list.h cvs2_rd_gles.h cvs2_ram_brew.h \
-                         ../include/naomi_host.h | $(MEM16_DIR)
+                         ../include/naomi_host.h ../../../include/work.h | $(MEM16_DIR)
 	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) -I$(CURDIR)/../sys -I$(CURDIR)/../nl -I$(CURDIR)/../render \
-	      -DCVS2Z_M0_MEM16 -DCVS2_ZEEBO $< -o $@
+      -DCVS2Z_M0_MEM16 -DCVS2_ZEEBO $(MEM16_GAME_BOARD_FLAGS) $< -o $@
 
 $(MEM16_CORO_OBJ): ../sys/coro_arm.c ../sys/coro.h | $(MEM16_DIR)
 	$(CC) $(CFLAGS) $(MEM16_HOST_INCLUDES) -I$(CURDIR)/../sys -DCVS2Z_M0_MEM16 $< -o $@
@@ -250,13 +276,25 @@ $(MEM16_MIF): tools/gen_mif.py | $(MEM16_DIR)
 gen-host-brew-test:
 	$(PYTHON) tools/test_gen_host_brew.py -v
 
+$(FRAME_INPUT_TEST): cvs2_frame_input.c cvs2_frame_input.h tools/test_frame_input.c ../../../include/shinobi.h | $(OUT)
+	$(HOST_CC) -std=c99 -I$(CURDIR) -I$(CURDIR)/../../../include -o $@ cvs2_frame_input.c tools/test_frame_input.c
+
+test-frame-input: $(FRAME_INPUT_TEST)
+	$(FRAME_INPUT_TEST)
+
 mem16: $(MOD) $(MIF) $(MEM16_MOD) $(MEM16_MIF)
 	@$(PYTHON) -c 'import pathlib; p=pathlib.Path("$(MEM16_MOD)"); print(f"16MiB BSS module bytes: {p.stat().st_size}")'
 	@$(PYTHON) -c 'import subprocess; p=subprocess.run(["$(NM)","-n","$(MEM16_ELF)"],check=True,text=True,capture_output=True); rows=[line.split() for line in p.stdout.splitlines() if line.split() and line.split()[-1]=="AEEMod_Load"]; assert rows and int(rows[0][0],16)==0, "AEEMod_Load is not at offset 0"; print("AEEMod_Load offset 0: OK")'
 	@$(PYTHON) tools/check_vfp.py "$(MEM16_ELF)" --objdump "$(OBJDUMP)"
 
+mem16-smoke:
+	$(MAKE) MEM16_GLES_SMOKE=1 mem16
+
 mem16-run: mem16
 	cd "$(MEM16_DIR)" && ZEEBX_GPU=0 "$(ZEEBX)" run "$(MEM16_APP).mod" --seconds=2 --serial="$(MEM16_APP).serial.log"
+
+mem16-smoke-run:
+	$(MAKE) MEM16_GLES_SMOKE=1 mem16-run
 
 check: $(ELF) $(MOD) $(MIF)
 	@$(PYTHON) -c 'import re,subprocess; p=subprocess.run(["$(NM)","-n","$(ELF)"],check=True,text=True,capture_output=True); rows=[line.split() for line in p.stdout.splitlines() if line.split() and line.split()[-1]=="AEEMod_Load"]; assert rows and int(rows[0][0],16)==0, "AEEMod_Load is not at offset 0"; print("AEEMod_Load offset 0: OK")'
@@ -289,6 +327,9 @@ audio-probe-pcm-buffer:
 
 audio-probe-midi-buffer:
 	$(MAKE) AUDIO_PROBE_BUILD=1 AUDIO_PROBE_FORMAT=midi AUDIO_PROBE_BUFFER=1 OUT="$(AUDIO_MIDI_BUFFER_OUT)" all
+
+audio-probe-midi-pak:
+	$(MAKE) AUDIO_PROBE_BUILD=1 AUDIO_PROBE_FORMAT=midi AUDIO_PROBE_BUFFER=1 AUDIO_PROBE_PAK=1 OUT="$(AUDIO_MIDI_PAK_OUT)" all
 
 clean:
 	rm -f "$(OUT)/m0.o" "$(OUT)/AEEModGen.o" "$(OUT)/AEEAppGen.o" \

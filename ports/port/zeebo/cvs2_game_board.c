@@ -5,6 +5,15 @@
 #include "cvs2_ram_brew.h"
 #include "../render/rd_list.h"
 #include "cvs2_rd_gles.h"
+#ifdef CVS2Z_STAGE_DIAG
+#include "work.h"
+extern float nl_cnv_proj_pers[16];
+extern float nl_projectMatrixWidth, nl_projectMatrixHeight;
+extern float nl_focusX, nl_focusY, nl_focus;
+extern unsigned char nl_objput_param[0x2c];
+const float *nl_xmtrx(void);
+const float *nl_view_matrix(void);
+#endif
 
 /* Local Zeebo board boundary: keep dc_program on a game coroutine, yield through
  * nlWaitVSync, and let the applet's one-shot timer supply host frames. */
@@ -20,18 +29,46 @@ static int waits;
 static int wait_resumes;
 static uintptr_t last_wait_site;
 static uint32_t timer_count;
+static uint32_t last_game_ms;
+static uint32_t last_rd_submit_ms;
 static Sint32 (*intr[8])(void);
 static int game_main_returned;
 static int game_main_return_logged;
+
+static int diag_coord(float value)
+{
+    if (!(value == value)) return -2147483647;
+    if (value > 2147483000.0f) return 2147483647;
+    if (value < -2147483000.0f) return -2147483647;
+    return (int)value;
+}
+
+static unsigned long stage_diag_bits(float v)
+{
+    union { float f; unsigned long u; } b;
+    b.u = 0;
+    b.f = v;
+    return b.u;
+}
+
+static long stage_diag_milli(Float v)
+{
+    if (!(v == v) || v > 1000000.0f || v < -1000000.0f) return -2147483647L;
+    return (long)(v * 1000.0f);
+}
 
 static void log_frame_origins(const RD_FRAME *f)
 {
     uint32_t origin[3] = { 0, 0, 0 };
     uint32_t format[7] = { 0, 0, 0, 0, 0, 0, 0 };
     uint32_t bad_tex = 0, invalid_state = 0, wide_scene = 0;
-    uint32_t scene_z_clip = 0, scene_z_vertices = 0;
+    uint32_t scene_z_small = 0, scene_z_reject = 0, scene_z_vertices = 0;
     float scene_min_x = 640.0f, scene_max_x = 0.0f;
     float scene_min_y = 480.0f, scene_max_y = 0.0f;
+    int scene_sample = 0;
+    long xhist[10] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    long yhist[10] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    uint32_t scene_offscreen = 0, scene_vertex_onscreen = 0, scene_degenerate = 0;
     int list, i;
     if (f == NULL) return;
     for (list = 0; list < RD_LISTS; list++) {
@@ -49,10 +86,37 @@ static void log_frame_origins(const RD_FRAME *f)
                 float min_x = tris[i].v[0].x, max_x = min_x;
                 float min_y = tris[i].v[0].y, max_y = min_y;
                 int v;
+                if (scene_sample < 4) {
+                    DBGPRINTF("cvs2z-tri: list=%d i=%d st=%d v0=%ld,%ld,%08lx v1=%ld,%ld,%08lx v2=%ld,%ld,%08lx",
+                              list, i, (int)st,
+                              stage_diag_milli(tris[i].v[0].x), stage_diag_milli(tris[i].v[0].y), stage_diag_bits(tris[i].v[0].z),
+                              stage_diag_milli(tris[i].v[1].x), stage_diag_milli(tris[i].v[1].y), stage_diag_bits(tris[i].v[1].z),
+                              stage_diag_milli(tris[i].v[2].x), stage_diag_milli(tris[i].v[2].y), stage_diag_bits(tris[i].v[2].z));
+                    scene_sample++;
+                }
                 for (v = 0; v < 3; v++) {
                     float z = tris[i].v[v].z;
+                    float vx = tris[i].v[v].x, vy = tris[i].v[v].y;
+                    int xb = !(vx >= 0.0f) ? 0 : vx >= 640.0f ? 9 : 1 + (int)(vx / 80.0f);
+                    int yb = !(vy >= 0.0f) ? 0 : vy >= 480.0f ? 9 : 1 + (int)(vy / 60.0f);
+                    if (xb < 0 || xb > 9) xb = 0;
+                    if (yb < 0 || yb > 9) yb = 0;
+                    xhist[xb]++;
+                    yhist[yb]++;
                     scene_z_vertices++;
-                    if (!(z >= -0.000244140625f && z <= 0.000244140625f)) scene_z_clip++;
+                    if (z > 0.0f && z < 0.000244140625f) scene_z_small++;
+                    if (!(z >= 1e-30f && z <= 1e30f)) scene_z_reject++;
+                    if (!(vx == vx) || !(vy == vy) || vx < -10000.0f || vx > 10000.0f ||
+                        vy < -10000.0f || vy > 10000.0f) scene_offscreen++;
+                    if (vx >= 0.0f && vx <= 640.0f && vy >= 0.0f && vy <= 480.0f) scene_vertex_onscreen++;
+                }
+                {
+                    float ax = tris[i].v[1].x - tris[i].v[0].x, ay = tris[i].v[1].y - tris[i].v[0].y;
+                    float bx = tris[i].v[2].x - tris[i].v[0].x, by = tris[i].v[2].y - tris[i].v[0].y;
+                    float ax2 = ax * bx + ay * by;
+                    float ay2 = ax * ax + ay * ay, by2 = bx * bx + by * by;
+                    if (!(ay2 > 1e-12f) || !(by2 > 1e-12f) ||
+                        ax2 * ax2 > 0.999999f * ay2 * by2) scene_degenerate++;
                 }
                 for (v = 1; v < 3; v++) {
                     float x = tris[i].v[v].x, y = tris[i].v[v].y;
@@ -76,17 +140,140 @@ static void log_frame_origins(const RD_FRAME *f)
             }
         }
     }
-    DBGPRINTF("cvs2z-rd: origin scene=%lu front=%lu sprite=%lu fmt=%lu/%lu/%lu/%lu/%lu/%lu/%lu badtex=%lu badstate=%lu bbox=%d,%d-%d,%d wide=%lu zclip=%lu/%lu",
+    DBGPRINTF("cvs2z-rd: origin scene=%lu front=%lu sprite=%lu fmt=%lu/%lu/%lu/%lu/%lu/%lu/%lu badtex=%lu badstate=%lu bbox=%d,%d-%d,%d wide=%lu zsmall=%lu zreject=%lu/%lu",
               (unsigned long)origin[RD_SCENE], (unsigned long)origin[RD_FRONT],
               (unsigned long)origin[RD_SPRITE], (unsigned long)format[0],
               (unsigned long)format[1], (unsigned long)format[2],
               (unsigned long)format[3], (unsigned long)format[4],
               (unsigned long)format[5], (unsigned long)format[6],
               (unsigned long)bad_tex, (unsigned long)invalid_state,
-              (int)scene_min_x, (int)scene_min_y, (int)scene_max_x, (int)scene_max_y,
-              (unsigned long)wide_scene, (unsigned long)scene_z_clip,
+              diag_coord(scene_min_x), diag_coord(scene_min_y),
+              diag_coord(scene_max_x), diag_coord(scene_max_y),
+              (unsigned long)wide_scene, (unsigned long)scene_z_small,
+              (unsigned long)scene_z_reject,
               (unsigned long)scene_z_vertices);
+    DBGPRINTF("cvs2z-hist-x: %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld",
+              xhist[0], xhist[1], xhist[2], xhist[3], xhist[4],
+              xhist[5], xhist[6], xhist[7], xhist[8], xhist[9]);
+    DBGPRINTF("cvs2z-hist-y: %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld onscreen=%lu/%lu far=%lu degen=%lu",
+              yhist[0], yhist[1], yhist[2], yhist[3], yhist[4],
+              yhist[5], yhist[6], yhist[7], yhist[8], yhist[9],
+              (unsigned long)scene_vertex_onscreen,
+              (unsigned long)scene_z_vertices,
+              (unsigned long)scene_offscreen,
+              (unsigned long)scene_degenerate);
 }
+
+#ifdef CVS2Z_STAGE_DIAG
+static int stage_diag_work_logged;
+
+static void log_stage_state(void)
+{
+    int side;
+    if (Sys == NULL) {
+        DBGPRINTF("cvs2z-stage: waits=%d Sys=NULL stage_type=%d", waits, stage_type);
+        return;
+    }
+    DBGPRINTF("cvs2z-stage: waits=%d type=%d stage=%d mode=%d back=%d entry=%d round=%d r=%d/%d/%d attack=%d game=%ld timer=%lu",
+              waits, (int)stage_type, (int)Sys->stage, (int)Sys->cs_mode_flag,
+              (int)Sys->back_load_flag, (int)Sys->entry_flag, (int)Sys->round,
+              (int)Sys->r_no_2, (int)Sys->r_no_3, (int)Sys->r_no_4,
+              (int)Sys->first_attack, (long)Sys->game_timer,
+              (unsigned long)Sys->stage_timer);
+    DBGPRINTF("cvs2z-heads: stage=%d scene=%d effect=%d chains=%d/%d/%d/%d/%d/%d/%d/%d/%d",
+              stage_head != NULL ? (int)stage_head->cnt : -1,
+              scene_head != NULL ? (int)scene_head->cnt : -1,
+              effect_head != NULL ? (int)effect_head->cnt : -1,
+              (int)Work_chain_ctr[0], (int)Work_chain_ctr[1], (int)Work_chain_ctr[2],
+              (int)Work_chain_ctr[3], (int)Work_chain_ctr[4], (int)Work_chain_ctr[5],
+              (int)Work_chain_ctr[6], (int)Work_chain_ctr[7], (int)Work_chain_ctr[8]);
+    for (side = 0; side < 2; side++) {
+        const PLAYER_WORK *p = &player_work[side];
+        DBGPRINTF("cvs2z-player: side=%d be=%d screen=%u pl=%d draw=%ld obj=%d cam=%d xyz=%ld/%ld/%ld posm=%ld/%ld/%ld",
+                  side, (int)p->be_flag, (unsigned)p->in_screen, (int)p->pl_type,
+                  (long)p->draw_type, (int)p->obj_no, (int)p->cam_no,
+                  (long)p->xyz.x.l, (long)p->xyz.y.l, (long)p->xyz.z.l,
+                  stage_diag_milli(p->pos.x), stage_diag_milli(p->pos.y),
+                  stage_diag_milli(p->pos.z));
+    }
+    if (Sys->stage_timer > 0 && waits == 4410) {
+        const float *view = nl_view_matrix();
+        const float *xm = nl_xmtrx();
+        float znear = 0.0f, zfar = 0.0f;
+        int i;
+        memcpy(&znear, nl_objput_param + 0x0c, 4);
+        memcpy(&zfar, nl_objput_param + 0x28, 4);
+        DBGPRINTF("cvs2z-mtx: waits=%d near=%08lx zfar=%08lx focusX=%08lx focusY=%08lx focus=%08lx pw=%08lx ph=%08lx",
+                  waits, stage_diag_bits(znear), stage_diag_bits(zfar),
+                  stage_diag_bits(nl_focusX), stage_diag_bits(nl_focusY),
+                  stage_diag_bits(nl_focus), stage_diag_bits(nl_projectMatrixWidth),
+                  stage_diag_bits(nl_projectMatrixHeight));
+        for (i = 0; i < 16; i += 4) {
+            DBGPRINTF("cvs2z-mtx-pers[%d]: %08lx %08lx %08lx %08lx", i,
+                      stage_diag_bits(nl_cnv_proj_pers[i]),
+                      stage_diag_bits(nl_cnv_proj_pers[i + 1]),
+                      stage_diag_bits(nl_cnv_proj_pers[i + 2]),
+                      stage_diag_bits(nl_cnv_proj_pers[i + 3]));
+        }
+        for (i = 0; i < 16; i += 4) {
+            DBGPRINTF("cvs2z-mtx-view[%d]: %08lx %08lx %08lx %08lx", i,
+                      stage_diag_bits(view[i]), stage_diag_bits(view[i + 1]),
+                      stage_diag_bits(view[i + 2]), stage_diag_bits(view[i + 3]));
+        }
+        for (i = 0; i < 16; i += 4) {
+            DBGPRINTF("cvs2z-mtx-xm[%d]: %08lx %08lx %08lx %08lx", i,
+                      stage_diag_bits(xm[i]), stage_diag_bits(xm[i + 1]),
+                      stage_diag_bits(xm[i + 2]), stage_diag_bits(xm[i + 3]));
+        }
+    }
+}
+
+static int stage_diag_head_index(const SCENE_HEAD *head, const void *obj)
+{
+    int i, limit;
+    if (head == NULL || head->obj == NULL || obj == NULL || head->cnt <= 0) return -1;
+    limit = head->cnt > 1024 ? 1024 : head->cnt;
+    for (i = 0; i < limit; i++) {
+        if (head->obj[i] == obj) return i;
+    }
+    return -1;
+}
+
+static void log_stage_work_refs(void)
+{
+    int list;
+    for (list = 5; list <= 7; list++) {
+        PLAYER_WORK *w;
+        uint32_t index = 0, total = 0, visible = 0;
+        uint32_t stage_refs = 0, scene_refs = 0, effect_refs = 0, shown = 0;
+        for (w = Work_chain_top[list]; w != NULL && index < 1024; w = w->work_next, index++) {
+            int ref = -1, ref_index = -1;
+            total++;
+            if (w->in_screen) visible++;
+            if ((ref_index = stage_diag_head_index(stage_head, w->obj)) >= 0) {
+                ref = 1;
+                stage_refs++;
+            } else if ((ref_index = stage_diag_head_index(effect_head, w->obj)) >= 0) {
+                ref = 2;
+                effect_refs++;
+            } else if ((ref_index = stage_diag_head_index(scene_head, w->obj)) >= 0) {
+                ref = 3;
+                scene_refs++;
+            }
+            if (ref == 1 && shown++ < 32) {
+                DBGPRINTF("cvs2z-stage-work: list=%d n=%lu id=%d obj_no=%d type=%d screen=%d draw=%08lx obj=%08lx head=%d:%d",
+                          list, (unsigned long)index, w->id, w->obj_no, w->type,
+                          w->in_screen, (unsigned long)w->draw_type,
+                          (unsigned long)w->obj, ref, ref_index);
+            }
+        }
+        DBGPRINTF("cvs2z-stage-work-count: list=%d total=%lu visible=%lu stage=%lu scene=%lu effect=%lu",
+                  list, (unsigned long)total, (unsigned long)visible,
+                  (unsigned long)stage_refs, (unsigned long)scene_refs,
+                  (unsigned long)effect_refs);
+    }
+}
+#endif
 
 /* Temporary symbol-based diagnostics; captured findings are in the run log. */
 #if 0
@@ -392,7 +579,7 @@ uint32_t syTmrGenGetCount(void)
     return timer_count / 20u;
 }
 
-void syTmrGenSetClock(unsigned int clock)
+void syTmrGenSetClock(unsigned long clock)
 {
     (void)clock;
 }
@@ -416,14 +603,24 @@ void game_probe_init(void)
     host_coro = coro_self();
     game_main_returned = 0;
     game_main_return_logged = 0;
+    last_game_ms = 0;
+    last_rd_submit_ms = 0;
+#ifdef CVS2Z_STAGE_DIAG
+    stage_diag_work_logged = 0;
+#endif
     game_coro = coro_create(game_entry, NULL, 1u << 20);
 }
 
 int game_probe_frame(void)
 {
+    uint32_t game_start_ms;
+    uint32_t rd_start_ms;
+    last_game_ms = 0;
+    last_rd_submit_ms = 0;
     if (game_coro == NULL) {
         return -1;
     }
+    game_start_ms = GETUPTIMEMS();
     nl_tex_frame();
     rd_begin_frame();
     if (waits > 0) {
@@ -435,12 +632,15 @@ int game_probe_frame(void)
         }
     }
     coro_switch(game_coro);
+    last_game_ms = GETUPTIMEMS() - game_start_ms;
     if (game_main_returned && !game_main_return_logged) {
         DBGPRINTF("cvs2z-m1: dc_program.main RETURN waits=%d", waits);
         host_stub_report();
         game_main_return_logged = 1;
     }
+    rd_start_ms = GETUPTIMEMS();
     cvs2_rd_gles_draw_frame(rd_frame, rd_palette);
+    last_rd_submit_ms = GETUPTIMEMS() - rd_start_ms;
     if (waits <= 3 || (waits % 35) == 0) {
         uint32_t sort_calls, sorted_tris, peak_tris;
         DBGPRINTF("cvs2z-m1: board tick waits=%d resumed=%d wait_site=%08lx",
@@ -454,6 +654,16 @@ int game_probe_frame(void)
                   rd_frame->ntris[RD_TRANS], rd_frame->ngroups, rd_frame->nstates,
                   (unsigned long)rd_frame->background[0].base);
         if ((waits % 140) == 0) log_frame_origins(rd_frame);
+#ifdef CVS2Z_STAGE_DIAG
+        if (waits >= 3500 && (waits % 70) == 0) {
+            log_stage_state();
+            if (!stage_diag_work_logged && Sys != NULL && Sys->stage_timer > 0 &&
+                stage_head != NULL && stage_head->cnt > 0) {
+                log_stage_work_refs();
+                stage_diag_work_logged = 1;
+            }
+        }
+#endif
         host_stub_report();
     }
     return waits;
@@ -462,6 +672,14 @@ int game_probe_frame(void)
 unsigned game_probe_frame_count(void)
 {
     return (unsigned)waits;
+}
+
+void game_probe_take_timing(uint32_t *game_ms, uint32_t *rd_submit_ms)
+{
+    if (game_ms != NULL) *game_ms = last_game_ms;
+    if (rd_submit_ms != NULL) *rd_submit_ms = last_rd_submit_ms;
+    last_game_ms = 0;
+    last_rd_submit_ms = 0;
 }
 
 void game_probe_shutdown(void)
@@ -484,6 +702,11 @@ void game_probe_shutdown(void)
     host_coro = NULL;
     waits = 0;
     wait_resumes = 0;
+    last_game_ms = 0;
+    last_rd_submit_ms = 0;
+#ifdef CVS2Z_STAGE_DIAG
+    stage_diag_work_logged = 0;
+#endif
     last_wait_site = 0;
     timer_count = 0;
     intr[0] = intr[1] = NULL;

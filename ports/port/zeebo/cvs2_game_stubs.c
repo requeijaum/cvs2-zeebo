@@ -67,7 +67,6 @@ __attribute__((weak)) int ADXT_SetAutoRcvr(void) { host_stub(__func__); return 0
 __attribute__((weak)) int ADXT_SetOutVol(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int ADXT_StartFname(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int ADXT_Stop(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int abs(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) void abort(void) { }
 __attribute__((weak)) int __aeabi_unwind_cpp_pr0(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int __aeabi_unwind_cpp_pr1(void) { host_stub(__func__); return 0; }
@@ -237,14 +236,7 @@ __attribute__((weak)) int pdVibMxStart(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int pdVibMxStop(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int pdVmsLcdIsReady(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int pdVmsLcdWrite(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int sprintf(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int sqrtf(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int state_resim_nodraw(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int strcat(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int strchr(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int strcspn(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int strncpy(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int strstr(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int syBtExit(void) { DBGPRINTF("cvs2z-stub: syBtExit invoked"); host_stub(__func__); return 0; }
 __attribute__((weak)) int syCacheOCWB(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int syCblCheck(void) { host_stub(__func__); return 0; }
@@ -258,9 +250,6 @@ __attribute__((weak)) int syHwInit(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int syHwInit2(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int syMallocFinish(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int syMallocInit(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int syRtcDateToCount(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int syRtcGetDate(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int syRtcInit(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int syStartGlobalConstructor(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int syStartGlobalDestructor(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int syTmrCountToMicro(void) { host_stub(__func__); return 0; }
@@ -268,4 +257,3 @@ __attribute__((weak)) int syTmrDiffCount(void) { host_stub(__func__); return 0; 
 __attribute__((weak)) int syTmrGenSetClock(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int syTmrGenStart(void) { host_stub(__func__); return 0; }
 __attribute__((weak)) int syTmrGetCount(void) { host_stub(__func__); return 0; }
-__attribute__((weak)) int vsprintf(void) { host_stub(__func__); return 0; }

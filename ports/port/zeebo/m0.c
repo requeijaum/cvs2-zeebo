@@ -29,15 +29,19 @@
 #include "cvs2_ram_brew.h"
 #include "cvs2_pak_brew.h"
 #include "../include/port_prefix.h"
-#include "naomi_host.h"
+#include "../include/naomi_host.h"
+#include "../include/naomi_input.h"
 #include "../../../include/shinobi.h"
 #include "../../../include/system.h"
+#ifdef CVS2Z_PRESS_SCRIPT
+#include "cvs2_frame_input.h"
+#endif
 #endif
 #ifdef CVS2Z_GLES_SMOKE
 #include "cvs2_gles_smoke.h"
 #endif
 
-enum { M0_FRAME_MS = 28, M0_REPORT_FRAMES = 35 };
+enum { M0_FRAME_MS = 28, M0_REPORT_FRAMES = 35, M0_PACING_REPORT_TICKS = 70 };
 
 #ifdef CVS2Z_M0_MEM16
 /* Optional M1 memory spike: one contiguous Dreamcast-sized arena in module BSS. */
@@ -57,6 +61,13 @@ typedef struct M0App {
     uint32 key_seen;
     uint32 hid_events;
     uint32 hid_buttons;
+    uint32 pacing_window_start_ms;
+    uint32 pacing_window_timers;
+    uint32 pacing_window_swaps;
+    uint32 pacing_window_work_ms;
+    uint32 pacing_window_game_ms;
+    uint32 pacing_window_rd_submit_ms;
+    uint32 pacing_window_swap_ms;
     IHID *hid;
     IHIDDevice *joystick;
     boolean hid_poll_error_logged;
@@ -64,6 +75,10 @@ typedef struct M0App {
     boolean gl_ready;
     boolean color_flip;
     boolean game_ready;
+#ifdef CVS2Z_PRESS_SCRIPT
+    uint32 script_buttons;
+    boolean script_state_logged;
+#endif
 #ifdef CVS2Z_AUDIO_PROBE
     IMedia *media;
 #endif
@@ -82,16 +97,74 @@ static void m0_stop_dc_board(M0App *me);
 #ifdef CVS2Z_M0_MEM16
 int m0_dc_board_probe(IShell *shell, volatile uint8 *index_buffer);
 int game_probe_frame(void);
+unsigned game_probe_frame_count(void);
+void game_probe_take_timing(uint32 *game_ms, uint32 *rd_submit_ms);
 void game_probe_shutdown(void);
 void dc_gd_stop(void);
 void cvs2_zeebo_maple_set_buttons(uint32 buttons);
 void cvs2_rd_gles_reset(void);
 #endif
 
-static void m0_schedule(M0App *me)
+static void m0_schedule(M0App *me, uint32 delay_ms)
 {
-    ISHELL_SetTimer(me->app.m_pIShell, M0_FRAME_MS,
+    ISHELL_SetTimer(me->app.m_pIShell, delay_ms != 0 ? delay_ms : 1,
                     (PFNNOTIFY)m0_timer, (void *)me);
+}
+
+/* BREW timers are one-shot: subtract callback work so 28 ms is start-to-start. */
+static uint32 m0_next_delay(uint32 callback_start_ms)
+{
+    uint32 used_ms = GETUPTIMEMS() - callback_start_ms;
+    return used_ms >= M0_FRAME_MS ? 1u : M0_FRAME_MS - used_ms;
+}
+
+static void m0_pacing_report(M0App *me, uint32 callback_start_ms,
+                             boolean swapped, uint32 work_ms, uint32 swap_ms)
+{
+    uint32 intervals;
+    uint32 elapsed_ms;
+    uint32 avg_period_us;
+
+    if (me->pacing_window_timers == 0) {
+        me->pacing_window_start_ms = callback_start_ms;
+    }
+    me->pacing_window_timers++;
+    if (swapped) me->pacing_window_swaps++;
+    me->pacing_window_work_ms += work_ms;
+    me->pacing_window_swap_ms += swap_ms;
+    if (me->pacing_window_timers < M0_PACING_REPORT_TICKS) return;
+
+    elapsed_ms = callback_start_ms - me->pacing_window_start_ms;
+    intervals = me->pacing_window_timers - 1u;
+    avg_period_us = intervals != 0 ? elapsed_ms * 1000u / intervals : 0u;
+#ifdef CVS2Z_M0_MEM16
+    DBGPRINTF("cvs2z-pacing: timers=%lu swaps=%lu game_waits=%lu elapsed_ms=%lu avg_period_us=%lu work_ms=%lu game_ms=%lu rd_submit_ms=%lu swap_ms=%lu target_us=%u",
+              (unsigned long)me->pacing_window_timers,
+              (unsigned long)me->pacing_window_swaps,
+              (unsigned long)game_probe_frame_count(),
+              (unsigned long)elapsed_ms,
+              (unsigned long)avg_period_us,
+              (unsigned long)me->pacing_window_work_ms,
+              (unsigned long)me->pacing_window_game_ms,
+              (unsigned long)me->pacing_window_rd_submit_ms,
+              (unsigned long)me->pacing_window_swap_ms,
+              (unsigned)(M0_FRAME_MS * 1000u));
+#else
+    DBGPRINTF("cvs2z-pacing: timers=%lu swaps=%lu elapsed_ms=%lu avg_period_us=%lu work_ms=%lu swap_ms=%lu target_us=%u",
+              (unsigned long)me->pacing_window_timers,
+              (unsigned long)me->pacing_window_swaps,
+              (unsigned long)elapsed_ms,
+              (unsigned long)avg_period_us,
+              (unsigned long)me->pacing_window_work_ms,
+              (unsigned long)me->pacing_window_swap_ms,
+              (unsigned)(M0_FRAME_MS * 1000u));
+#endif
+    me->pacing_window_timers = 0;
+    me->pacing_window_swaps = 0;
+    me->pacing_window_work_ms = 0;
+    me->pacing_window_game_ms = 0;
+    me->pacing_window_rd_submit_ms = 0;
+    me->pacing_window_swap_ms = 0;
 }
 
 static void m0_log_heap(const char *where)
@@ -348,15 +421,36 @@ static uint32 m0_pad_bit(uint32 uid)
 #endif
 }
 
+#ifdef CVS2Z_M0_MEM16
+static void m0_game_input_publish(M0App *me)
+{
+    uint32 buttons;
+    if (!me->game_ready) return;
+#ifdef CVS2Z_PRESS_SCRIPT
+    {
+        uint32 logical_frame = game_probe_frame_count();
+        buttons = cvs2_frame_input_buttons(CVS2Z_PRESS_SCRIPT, logical_frame);
+        if (!me->script_state_logged || buttons != me->script_buttons) {
+            DBGPRINTF("cvs2z-script: frame=%lu p1=%08lx",
+                      (unsigned long)logical_frame, (unsigned long)buttons);
+            me->script_buttons = buttons;
+            me->script_state_logged = TRUE;
+        }
+    }
+#else
+    buttons = me->hid_buttons;
+#endif
+    cvs2_zeebo_maple_set_buttons(buttons);
+}
+#endif
+
 static void m0_hid_poll(M0App *me)
 {
     int i;
     if (me->joystick == NULL) {
 #ifdef CVS2Z_M0_MEM16
         me->hid_buttons = 0;
-        if (me->game_ready) {
-            cvs2_zeebo_maple_set_buttons(0);
-        }
+        m0_game_input_publish(me);
 #endif
         return;
     }
@@ -401,9 +495,7 @@ static void m0_hid_poll(M0App *me)
         }
     }
 #ifdef CVS2Z_M0_MEM16
-    if (me->game_ready) {
-        cvs2_zeebo_maple_set_buttons(me->hid_buttons);
-    }
+    m0_game_input_publish(me);
 #endif
 }
 
@@ -546,13 +638,23 @@ static void m0_close_gl(M0App *me)
 static void m0_timer(IApplet *pi)
 {
     M0App *me = (M0App *)pi;
+    uint32 callback_start_ms = GETUPTIMEMS();
+    uint32 swap_start_ms;
+    uint32 swap_ms;
+    uint32 callback_work_ms;
+#ifdef CVS2Z_M0_MEM16
+    uint32 frame_game_ms = 0;
+    uint32 frame_rd_submit_ms = 0;
+#endif
 
     m0_hid_poll(me);
     if (!me->joystick && (me->frames % M0_REPORT_FRAMES) == 0) {
         m0_hid_open(me);
     }
     if (!me->gl_ready && !m0_open_gl(me)) {
-        m0_schedule(me);
+        callback_work_ms = GETUPTIMEMS() - callback_start_ms;
+        m0_pacing_report(me, callback_start_ms, FALSE, callback_work_ms, 0);
+        m0_schedule(me, m0_next_delay(callback_start_ms));
         return;
     }
 
@@ -574,6 +676,9 @@ static void m0_timer(IApplet *pi)
 #ifdef CVS2Z_M0_MEM16
     if (me->game_ready) {
         (void)game_probe_frame();
+        game_probe_take_timing(&frame_game_ms, &frame_rd_submit_ms);
+        me->pacing_window_game_ms += frame_game_ms;
+        me->pacing_window_rd_submit_ms += frame_rd_submit_ms;
     }
 #endif
 #ifdef CVS2Z_GLES_SMOKE
@@ -585,12 +690,17 @@ static void m0_timer(IApplet *pi)
     cvs2_gles_smoke_draw();
 #endif
 #endif
+    swap_start_ms = GETUPTIMEMS();
     if (!eglSwapBuffers(me->display, me->surface)) {
+        swap_ms = GETUPTIMEMS() - swap_start_ms;
         DBGPRINTF("cvs2z-m0: swap failed err=%x", eglGetError());
         m0_close_gl(me);
-        m0_schedule(me);
+        callback_work_ms = GETUPTIMEMS() - callback_start_ms;
+        m0_pacing_report(me, callback_start_ms, FALSE, callback_work_ms, swap_ms);
+        m0_schedule(me, m0_next_delay(callback_start_ms));
         return;
     }
+    swap_ms = GETUPTIMEMS() - swap_start_ms;
 
     me->frames++;
     if ((me->frames % M0_REPORT_FRAMES) == 0) {
@@ -600,7 +710,9 @@ static void m0_timer(IApplet *pi)
                   (unsigned long)me->key_seen,
                   (unsigned long)me->hid_events);
     }
-    m0_schedule(me);             /* BREW timers are one-shot */
+    callback_work_ms = GETUPTIMEMS() - callback_start_ms;
+    m0_pacing_report(me, callback_start_ms, TRUE, callback_work_ms, swap_ms);
+    m0_schedule(me, m0_next_delay(callback_start_ms));
 }
 
 #ifdef CVS2Z_AUDIO_PROBE
@@ -779,7 +891,14 @@ static boolean m0_handle_event(IApplet *pi, AEEEvent event, uint16 wparam,
 #ifdef CVS2Z_AUDIO_PROBE
         m0_audio_start(me);
 #endif
-        m0_schedule(me);
+        me->pacing_window_start_ms = 0;
+        me->pacing_window_timers = 0;
+        me->pacing_window_swaps = 0;
+        me->pacing_window_work_ms = 0;
+        me->pacing_window_game_ms = 0;
+        me->pacing_window_rd_submit_ms = 0;
+        me->pacing_window_swap_ms = 0;
+        m0_schedule(me, M0_FRAME_MS);
         return TRUE;
     case EVT_APP_NO_SLEEP:
         return TRUE;

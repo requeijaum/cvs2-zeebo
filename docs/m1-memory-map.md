@@ -4,7 +4,8 @@ Status: M1 links and runs `dc_program.main`, RD/NL and GLES in HLE. The
 relocatable 16 MiB arena and IFile/ADXF path work. The ordinary
 orthographic/affine renderer left the stage black; the current experimental
 homogeneous/guard-clipped path is still not a playable render. No complete match,
-audio or physical-device validation yet. Current `.mod`: 23.854.364 B.
+audio or physical-device validation yet. Current default no-smoke `.mod`:
+22.880.236 B; optional `mem16-smoke` variant: 23.853.932 B.
 
 The GLES punch threshold was corrected from `128 << 16` (128.0 in 16.16) to
 `0x8000` (0.5 in 16.16; quantized alpha cutoff ≥128/255); build gates pass.
@@ -27,19 +28,21 @@ prepass scans raw RD_SCENE z values; off-screen and flat triangles remain in tha
 range, and flat-depth slots are not implemented. The `1e-30` cutoff only keeps
 reciprocal W finite; it is not the game's near plane.
 
-The guard-clip-only capture showed colored regions on both sides, a black center
-seam and distorted art. The latest one-clip depth-map run (RC 0, 205,075 virtual
-ms) reached a fight HUD, but its final background was still split gold/black and
-unrecognizable. Stage/team selection differed between captures, so this is not a
-same-scene A/B. The cheap-prepass run logged 3,662 timer firings versus 3,629 in
-the previous 205 s run; the screens differed, so this small change does not isolate
-renderer cost or frame-rate impact.
+The guard-clip-only capture, from a pre-pacing-fix build, showed colored
+regions on both sides, a black center seam and distorted art. The one-clip
+depth-map run (RC 0, 205,075 virtual ms), also pre-fix, reached a fight HUD,
+but its final background was still split gold/black and unrecognizable. Stage/team
+selection differed between captures, so this is not a same-scene A/B. The cheap-prepass
+run logged 3,662 timer firings versus 3,629 in the previous 205 s run; both runs
+predate the start-to-start timer fix below, and the screens differed, so this
+does not isolate renderer cost or current pacing.
 
 A separate texture probe found 2,781/2,784 RGB565 triangle-centroid samples
 nonblack at original UVs, while GL_REPLACE with original UVs stayed black and
 forcing UV=(0.5,0.5) exposed flat gray samples. The exact sample/interpolation
 discrepancy remains open. Latest build gates: `AEEMod_Load` offset 0 and zero
-VFP; current `.mod` is 23.853.932 B, experimental and not release. Zeebx 0.8.0
+VFP; default no-smoke `.mod` is 22.880.236 B and optional `mem16-smoke`
+`.mod` is 23.853.932 B. Both are experimental, not release. Zeebx 0.8.0
 under Xvfb still exits with `GLXBadWindow`; those windowed probes are not clean-exit
 validation.
 
@@ -129,21 +132,37 @@ usa `HOST_RAM` com bounds, e as asserções comparam também `RAM_ADRS` à mesma
   saída passou `cmp` byte a byte e SHA-256 contra a extração. Isso valida o leitor
   upstream no host; a adaptação BREW/IFileMgr é validada separadamente no probe M0 abaixo.
 
-Build e execução HLE passaram com GLES 1.0-CM e retorno 0. `.mod` mem16:
-23.851.804 B. Zeebx reporta ~64 MiB livres, o que não mede nem impõe o heap
-BREW físico de 32 MiB.
+`MEM16_MOD`: 22.880.236 B (build padrão sem `cvs2_gles_smoke.o`);
+`mem16-smoke`/`mem16-smoke-run` deixam o teste GLES opcional e medem
+23.853.932 B. O `smoke_frame` (0xeca8c B) foi retirado do BSS padrão,
+economizando 973.696 B no módulo; `first_frame` fica por ser o RD_FRAME real
+que o jogo usa. Ambos passaram `AEEMod_Load`=0 e zero VFP no Zeebx.
+Zeebx reporta ~64 MiB livres, o que não mede nem impõe o heap BREW físico
+de 32 MiB.
 
 O applet liga o caminho NL/RD 2D real, avança `dc_program.main` uma vez por
 timer one-shot BREW e envia as listas RD ao GLES. Sem input, o boot fica no
-aviso japonês de cartão; Start (IHID UID `0x0106c402`) avança por créditos/ADX
-até GroovePoint Ranking em 30 s. Com a sequência scripted Start/B1, MODE SELECT
-e seleção chegam a uma luta 1P vs CPU; aos 195 s há ação de combate, sem fault.
-O cenário permanece preto e o HUD/portraits têm artefatos. O split preto/laranja
+aviso japonês de cartão; Start (IHID UID `0x0106c402`) avançou por créditos/ADX
+até GroovePoint Ranking em 30 s no build HLE pré-correção de pacing. Com a
+sequência scripted Start/B1, a mesma série antiga de builds chegou a uma luta
+1P vs CPU; aos 195 s havia ação de combate, sem fault. Esses tempos/rota precisam
+ser revalidados no build atual. O cenário permanece preto e o HUD/portraits têm
+artefatos. O split preto/laranja
 antigo não era textura: `RD_FRAME.background` fornece três cantos de um plano,
 mas o primeiro backend GLES desenhava só aquele triângulo e deixava o clear color
 de teste aparecer na outra metade. Agora extrapola o quarto canto e desenha o
 quad; o startup limpa o framebuffer e reseta caches NL/RD. Heap e maior bloco
 físicos seguem sem medição.
+
+Depois do rearm start-to-start, uma rota HLE por `--keys` chegou a uma luta
+Ryu vs. Rolento aos 215 s. A captura `$CVS2_DATA/cvs2-m0-pacing-profile-215s.bmp`
+mostra os sprites sobrepostos no centro, HUD/First Attack, fundo preto e seam
+vertical; não houve partida completa. Na janela `waits=4410`, o perfil mediu
+`avg_period_us=242260`, `work_ms=16913`, `game_ms=1915`, `rd_submit_ms=14439` e
+`swap_ms=559`. Esse tempo é do caminho CPU/submissão GLES em HLE, não GPU isolada.
+Um frame anterior registrou `origin scene=3304`, `front=230`, `badtex=0` e
+`badstate=0`; as categorias não permitem dizer se a geometria do stage estava
+na lista nem por que não apareceu. A comparação de luta Linux/HLE continua aberta.
 
 ## Build ARM do jogo (progresso)
 
@@ -181,8 +200,9 @@ ser excluída/stubada). Porém o link relocável manual com os mesmos `.rsp`
   11 testes passam (inclui o caso preservado).
 - `gen/dc-brew/dc_brew.o` foi linkado com 192 stubs fracos, o backend RD/NL e
   `cvs2_rd_gles.c`; as chamadas `nlSprPut` e `nlSpriteLoadTextureOnce` agora
-  chegam ao pipeline `RD_FRAME`/GLES. `.mod` mem16 mede 23.851.804 B; o ELF
-  passou `AEEMod_Load` e o gate sem VFP/coproc-10/11.
+  chegam ao pipeline `RD_FRAME`/GLES. Aquele `.mod` mem16 histórico mediu
+  23.851.804 B; o ELF passou `AEEMod_Load` e o gate sem VFP/coproc-10/11.
+  O build padrão atual sem `smoke_frame` mede 22.880.236 B.
 - O patch local de `cvs2_zeebo_ram_hook.cmake` aplica a arena relocável a
   `dc_game`, `cvs2_lib` e `cvs2_port`, preservando `CVS2_RAM_BASE` numérico para
   `gen_host.py`; `cvs2_adxf_ifile.c` lê ADXF via IFile.

@@ -16,34 +16,40 @@ timer/pacing, áudio sem AICA, orçamento de 32 MB, upload de textura,
 ordenação 2D/3D, profiling em ARM11 sem VFP e validação no console físico.
 As soluções abaixo são padrões, não receitas para copiar.
 
-### 1.1 Timer e pacing: o SA1 já provou o erro que o CvS2 repete
+### 1.1 Timer e pacing: correção aplicada no CvS2, meta ainda aberta
 
-Hoje o `m0.c` do CvS2 arma um único `ISHELL_SetTimer(..., 28 ms, ...)` e
-chama `m0_schedule()` no fim do callback, depois do trabalho e do swap. O SA1
-documentou exatamente esse erro: o período do BREW conta do fim do callback,
-então cada tique pesado paga `trabalho + 28 ms`. O SA1 passou a:
+O `m0.c` do CvS2 originalmente chamava `m0_schedule()` no fim do callback e
+somava trabalho + 28 ms. P0-2 agora captura `GETUPTIMEMS()` no início e rearma
+no fim com o atraso restante (`max(1, 28 ms - trabalho)`), preservando um
+período start-to-start de 28 ms sem alterar a lógica do jogo. A cada 70 callbacks,
+o log `cvs2z-pacing` registra timers, swaps, `game_probe_frame_count()`,
+elapsed_ms, período médio medido e alvo.
 
-- armar o próximo timer a partir do **início** do tique
-  (`sa1z_next_delay(t_cb)`), descontando o trabalho já feito;
-- usar acumulador de fração para 60 Hz (`16,17,17,16... ms`) em vez de
-  `1000/60` truncado em 16 ms;
-- medir o período médio pedido e os tiques por janela (`tfun`);
-- só apresentar quando o jogo fecha o quadro, não a cada passo interno.
+Medição no zeebx HLE, clock/input fixos: cinco janelas de 70 timers registraram
+70 game waits cada e média de 28.000–28.028 µs; o run de 10,016 s virtuais fez
+355 callbacks e 356 swaps. O baseline com rearm no fim apresentou 253 swaps em
+10,010 s. A taxa melhorou no HLE; nada disso mede o Zeebo físico.
 
-No CvS2, `M0_FRAME_MS` é 28 ms e o jogo roda um passo por tique. Isso limita
-o máximo a ~35,7 Hz *antes* do trabalho, enquanto a lógica do CvS2 é de
-~59,94 Hz. Antes de mudar, confirmar quantos `nlWaitVSync`/passos o
-`game_probe_frame` consome por quadro. Mas o padrão a copiar é claro:
-período medido do início do tique, acumulador de 16/17 ms, e log de
-`tiques na janela`/`período médio`.
+A observação confirma um wait lógico por callback no teste M1, mas não decide a
+arquitetura de ritmo: o CvS2 DC é ~59,94 Hz, enquanto o Developer Guide recomenda
+até 35 FPS exibidos para evitar flicker. O timer continua em 28 ms (~35,7 Hz
+nominais); não declarei 60 FPS nem implementei acumulador 16/17 ms ou split de
+lógica/apresentação. Isso exige resolver o contrato e medir no console.
 
-Inspiração concreta para o CvS2:
-- substituir `m0_schedule` por um agendador que calcule o atraso restante
-  desde o início do callback;
-- registrar em `cvs2z-m0`/`cvs2z-game` o tempo de jogo, tempo de desenho
-  GLES, tempo de swap e o total de quadros por janela de 2 s;
-- separar Hz lógico de Hz apresentado, como o próprio `mvp-definition.md` já
-  exige.
+No run pós-fix de 215 s, o HLE chegou à luta Ryu vs. Rolento, mas os lutadores
+ficaram sobrepostos no centro e o stage permaneceu preto, com seam vertical.
+O perfil da janela de luta em `waits=4410` mediu `avg_period_us=242260` e
+`work_ms=16913`, repartidos em `game_ms=1915`, `rd_submit_ms=14439` e
+`swap_ms=559`. Assim, o tempo dentro de `cvs2_rd_gles_draw_frame` domina esse
+HLE; é custo CPU/submissão, não tempo exclusivo de GPU. O log RD também tem
+`origin scene=3304`, `front=230`, `badtex=0`, `badstate=0`, mas isso não prova
+que a geometria do stage foi submetida/renderizada. Falta comparar uma luta
+fixa Linux/HLE e investigar a lista/transformação do stage.
+
+O padrão do SA1 foi reaproveitado como princípio (armar o próximo timer contando
+o trabalho já gasto), não como código. Se o ritmo-alvo passar a 60 Hz lógico,
+o acumulador de fração 16/17 ms do SA1 é uma referência, mas não o aplique até
+separar lógica de apresentação e reconciliar o limite do guia.
 
 ### 1.2 Áudio: o SA1 já tem o caminho MP3 + IMA que o CvS2 precisa
 
@@ -82,6 +88,11 @@ Aplicação direta no CvS2:
 - para SFX de `DPETC/DP2SOUND.MLT` (SMLT), seguir a ideia do `sfx_render`:
   renderizar no host com o backend de som do CvS2 (`snd_nl`/`snd_drv` ou
   equivalente PC) e tocar clips IMA, sem portar AICA para o ARM;
+- primeiro gate de leitura de áudio real do pacote já passou: `audio-probe-midi-pak`
+  leu `DPWWW/BGM.MID` do PAK via PAK/IFile e tocou por `MMD_BUFFER` no HLE
+  (8 s, peak −6,1 dB). Isso valida o adaptador/decoder MIDI, não BGM de luta.
+  Próximo passo é testar MP3 por arquivo com `ADX_ST00.BIN` convertido e
+  depois IMA para SFX/curtos;
 - validar o caminho de arquivo do zeebx com MP3 antes de concluir que
   `MMD_FILE_NAME` é inútil: o SA1 define `ZMM_FILE_NAME 0` (mesmo valor
   numérico de `MMD_FILE_NAME` no header do SDK) e toca MP3 por arquivo no
@@ -133,13 +144,13 @@ caber, usa:
 - pastas `keep_build` que preservam `.mod` + `.ovl` do mesmo build, porque
   misturar versões quebra longe da causa.
 
-O CvS2 está em 23,85 MB de `.mod`: 16 MiB de arena, ~4,78 MB de BSS fora
-da arena e ~2,28 MB de `.text`/`.rodata`/`.data`. Contra 32 MiB, sobram
-~9,7 MB. O SA1 sugere duas coisas: primeiro cortar o BSS de debug que é
-realmente descartável (`smoke_frame`, ~969 KB; `first_frame` em `rd.c` é o
-RD_FRAME do jogo, não é debug) e medir o heap físico; se áudio/texturas não
-couberem, o padrão de overlay por área é a saída já provada, não aumentar
-o `.mod`.
+O CvS2 M1 padrão sem teste de smoke está em 22.880.236 B (`.mod`, 20.585.832 B
+`.bss`: 16 MiB de arena + 3.808.616 B fora dela); contra o teto documentado de
+32 MiB, a margem teórica é 10.674.196 B (10,18 MiB), ainda sem medir heap físico.
+O alvo de diagnóstico `mem16-smoke` adiciona o `smoke_frame` de 0xeca8c B e mede
+23.853.932 B; isolá-lo do build padrão economiza 973.696 B de módulo
+(969.356 B de BSS do frame mais código/dados do objeto). `first_frame` em
+`rd.c` permanece porque é o `RD_FRAME` real do jogo.
 
 ### 1.5 Ferramentas de build e validação
 

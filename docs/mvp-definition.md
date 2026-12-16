@@ -9,8 +9,12 @@ faixa central preta e distorção. O teste com mapa `rd_gl1`-style também alcan
 HUD de luta, mas terminou com fundo gold/black sem arte reconhecível; as
 seleções de personagem/estágio mudaram, então não há A/B visual conclusivo.
 Perspectiva/UV/depth seguem hipótese prioritária, sem solução validada.
-O HLE já alcançou a luta, mas não houve partida completa, áudio ou validação
-física; medidas e limites em `m1-memory-map.md`.
+No build pós-fix, um run HLE de 215 s chegou a combate Ryu vs. Rolento com HUD
+e “First Attack”; os lutadores se sobrepõem no centro, o palco 3D está ausente e
+há seam vertical. Não houve partida completa, áudio do jogo ou validação física.
+O perfil de 70 callbacks na luta registrou `avg_period_us=242260` e
+`rd_submit_ms=14439` de `work_ms=16913`; o tempo inclui submissão CPU e não mede
+GPU isoladamente. Ver `m1-memory-map.md` e `todo.md`.
 Branch: `zeebo-port` neste fork; remoto `upstream` do Git aponta para
 `gibletto/cvs2-naomi-dc`; SDK oficial BREW/Zeebo, não ZSDK.
 Dados grandes e builds: `~/cvs2_data/`.
@@ -25,7 +29,7 @@ inferido dos projetos. A nota de 35 FPS está em §11.9, linhas 3497–3510. O v
 foi localizado, então é provisório até medir de novo.
 
 M0 executado: `ports/port/zeebo/` gera um applet de clear pelo SDK oficial. O
-`.mod`/`.mif` padrão (45.484/60 B) foi validado no zeebx e em
+`.mod`/`.mif` padrão atual (46.348/60 B) foi validado no zeebx e em
 `ZEEBX_CONSOLE_GL=1`; o IHID virtual enumerou 18 botões e entregou os eventos.
 A variante BSS16MiB mapeou `0x0C000000`, `0x0C010000` e `0x0CFFFFFF` pelos
 macros reais `HOST_RAM`/`RAM_ADRS` do upstream, com `CVS2_RAM_BASE` relocável.
@@ -46,12 +50,13 @@ O output upstream `dc_gen` ARM foi transformado nesse modo (1.874 `HOST_RELOC`,
 `cvs2_lib`/`cvs2_port`, preservando a base numérica para `gen_host.py`. A frente
 Zeebo liga RD/NL, RD_TRI e `cvs2_rd_gles`; ADXF usa IFile. O backend desenha a
 UI de aviso/credits; a entrada IHID→PDS entrega Start e o HLE avança até
-GroovePoint Ranking em 30 s. `.mod` mem16 = 23.851.804 B, 0 VFP. O antigo
-split preto/laranja do `RD_FRAME.background` foi corrigido extrapolando o quarto
-canto; o preto atual é o cenário da luta, ainda não corrigido. Uma sequência
-scripted Start/B1 navega MODE SELECT, Groove/Character Select e inicia 1P vs CPU.
-O HUD/portraits têm artefatos e ainda não há luta completa; deep-triangle
-splitting/two-pass alpha, áudio e hardware seguem pendentes.
+GroovePoint Ranking em 30 s. Corrigi o antigo split preto/laranja do
+`RD_FRAME.background` extrapolando o quarto canto; o preto atual é o cenário da
+luta, ainda não corrigido. Uma sequência scripted Start/B1 navega MODE SELECT,
+Groove/Character Select e inicia 1P vs CPU. O `.mod` mem16 do build HLE atual
+sem smoke mede 22.880.236 B, 0 VFP; `mem16-smoke` mantém o teste visual opcional
+e mede 23.853.932 B. O HUD/portraits têm artefatos e ainda não há luta completa;
+deep-triangle splitting/two-pass alpha, áudio de luta e hardware seguem pendentes.
 
 ## Decisão de produto proposta
 
@@ -172,7 +177,8 @@ plataforma M0**, não o MVP do jogo.
 - O PAK JP passa o probe com `1ST_READ.BIN` FNV `ce1c76a7`; o ATEAM mantém
   `c8013fd9`. No JP, `DC10POL.BIN` (12.096 B) e `DC10TEX.BIN` (42.180 B) abrem e
   leem até EOF; mesmo assim o cenário de luta continua preto. Não houve combate
-  completo, áudio ou teste físico. O módulo mem16 atual mede 23.851.804 B, 0 VFP.
+  completo, áudio ou teste físico. Aquele build histórico mediu 23.851.804 B,
+  0 VFP; o M1 padrão atual sem `smoke_frame` mede 22.880.236 B.
 - Um build CMake ARM já compilou os 353 objetos `dc_game` e rodou `gen_host.py`
   (1.874 relocações, 266 palavras sem lugar, 12 stubs); o link relocável manual
   gerou `all_manual.o`/`dc_manual.o` (3,6 MB, `dc_program` presente, 84.651
@@ -197,9 +203,9 @@ plataforma M0**, não o MVP do jogo.
 - Backend BREW de áudio: a prova-of-life M0 funciona em HLE por `MMD_BUFFER`; isso não fecha a integração do jogo nem confirma hardware. Não assumir ainda que AICA por software cabe no ARM11:
   - No build mem16 atual, `cvs2_game_stubs.c` fornece stubs fracos de `ADXT_*`; `cvs2_adxf_ifile.c` faz I/O de setores via IFile, mas não decodifica nem toca áudio. A lista do Makefile não liga AICA nem `IMedia`.
   - O Developer Guide 0.97 §9 documenta MIDI, IMA ADPCM, PCM e MP3: até quatro objetos MIDI e quatro codificados simultaneamente; MP3 usa apenas o decoder 1 e requer gestão de recursos quando combinado com outros formatos.
-  - Os probes M0 test-only foram construídos pelo SDK oficial (`make audio-probe audio-probe-adpcm audio-probe-adpcm-buffer audio-probe-pcm audio-probe-pcm-fullpath audio-probe-pcm-buffer audio-probe-midi-buffer`, ClassID privado `0x0BE07C53`); todos passaram `AEEMod_Load` em 0 e zero VFP. O build M0 padrão, sem a flag, também passou.
-  - Com `MMD_FILE_NAME`, MIDI, IMA-WAV e PCM de teste retornaram `SetMediaData/Play = 0`, mas o HLE gerou silêncio (`-91 dB`). Com `MMD_BUFFER`, IFileMgr leu `TONE.WAV` (88.278 B), `TONE_ADPCM.WAV` (22.622 B) e `BGM.MID` (45.986 B): `AEECLSID_MEDIAPCM` tocou o tom com pico 0,125, `AEECLSID_MEDIAADPCM` com pico 0,128 e `AEECLSID_MEDIAMIDI` sintetizou o MIDI com pico 0,608 no `~/projects/zeebx-emu-copytex/target/release/zeebx`. O PCM/IMA tocaram por 2 s e depois ficaram em -91 dB. Isso confirma a entrega em buffer e o mixer do HLE, não a saída física.
-  - O teste ainda usa arquivos soltos no pacote M0, não o PAK do jogo. Próximo gate: entregar um asset CvS2 via `cvs2_ifile_brew`/PAK como `MMD_BUFFER`, mapear MLT/AFS e ligar os eventos reais. O ADX convertido anteriormente continua inconclusivo (ffmpeg avisou I/O error). `DPWWW/BGM.MID`, `DPETC/DP2SOUND.MLT` e `DPETC/VOICE.AFS` existem no inventário, mas MLT/AFS e eventos ainda não estão mapeados (`docs/assets-analysis.md`). Os testes de Double Dragon em `zeebo-lab`/Zeebulator são oracle/HLE, não prova de saída nativa BREW.
+  - Os probes M0 test-only foram construídos pelo SDK oficial (`make audio-probe audio-probe-adpcm audio-probe-adpcm-buffer audio-probe-pcm audio-probe-pcm-fullpath audio-probe-pcm-buffer audio-probe-midi-buffer audio-probe-midi-pak`, ClassID privado `0x0BE07C53`); todos passaram `AEEMod_Load` em 0 e zero VFP. O build M0 padrão, sem a flag, também passou.
+  - Com `MMD_FILE_NAME`, MIDI, IMA-WAV e PCM de teste retornaram `SetMediaData/Play = 0`, mas o HLE gerou silêncio (`-91 dB`). Com `MMD_BUFFER`, IFileMgr leu `TONE.WAV` (88.278 B), `TONE_ADPCM.WAV` (22.622 B) e `BGM.MID` (45.986 B); `AEECLSID_MEDIAPCM` tocou o tom com pico 0,125, `AEECLSID_MEDIAADPCM` com pico 0,128 e `AEECLSID_MEDIAMIDI` sintetizou o MIDI com pico 0,608 no `~/projects/zeebx-emu-copytex/target/release/zeebx`. O PCM/IMA tocaram por 2 s e depois ficaram em -91 dB.
+  - O novo `audio-probe-midi-pak` leu `DPWWW/BGM.MID` (45.986 B) do `CVS2DISC.PAK` via leitor PAK/IFile e tocou via `MMD_BUFFER`: 8 s, mean −26,2 dB, peak −6,1 dB. Isso valida PAK→IFile→buffer→IMedia no HLE, não a música da luta (`ADX_ST00.BIN`), o mix do jogo nem o console. `DPWWW/BGM.MID` é conteúdo de navegador/menu; eventos/ADX de luta ainda não foram integrados.
 - Medir CPU, underruns e latência somente depois de integrar áudio do jogo. O silenciamento temporário ajuda diagnóstico, mas não fecha a aceitação do MVP jogável.
 - Gate: um teste determinístico atravessa seleção → luta → vitória/fim, com
   botões respondendo e som contínuo; registrar lógica/frame, displayed fps,

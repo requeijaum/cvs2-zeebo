@@ -1,6 +1,9 @@
 #include "GLES_1x.h"
 #include "gles/gl.h"
 #include "cvs2_rd_gles.h"
+#ifdef CVS2Z_RENDER_DIAG_PROJECTION
+#include "AEEStdLib.h"
+#endif
 
 /* GLES 1.0-CM backend for the Zeebo's RD_FRAME lists.
  * Handles textured RD_TRI lists and stable far-to-near RD_TRANS ordering.
@@ -25,6 +28,9 @@ static uint32_t trans_hist[256];
 static uint32_t trans_sort_calls;
 static uint32_t trans_sorted_tris;
 static uint32_t trans_sort_peak;
+#ifdef CVS2Z_RENDER_DIAG_PROJECTION
+static uint32_t projection_diag_frames;
+#endif
 
 static uint32_t rd_gles_float_bits(float value)
 {
@@ -393,6 +399,13 @@ void cvs2_rd_gles_draw_frame(const RD_FRAME *f, const uint32_t *palette)
     int list, i, scene_projection = 0;
     float scene_z_min = 1e30f, scene_z_max = 0.0f;
     float scene_depth_lo, scene_depth_scale;
+#ifdef CVS2Z_RENDER_DIAG_PROJECTION
+    uint32_t diag_scene = 0, diag_kept = 0, diag_rejected = 0;
+    uint32_t diag_z_small = 0, diag_z_reject = 0, diag_z_vertices = 0;
+    uint32_t diag_w_sub_lsb = 0, diag_w_zero = 0, diag_xy_zero = 0;
+    float diag_min_x = RD_GLES_GUARD, diag_max_x = -RD_GLES_GUARD;
+    float diag_min_y = RD_GLES_GUARD, diag_max_y = -RD_GLES_GUARD;
+#endif
 
     if (f == NULL) {
         return;
@@ -404,8 +417,16 @@ void cvs2_rd_gles_draw_frame(const RD_FRAME *f, const uint32_t *palette)
         for (ti = 0; tris != NULL && ti < f->ntris[list]; ti++) {
             uint16_t st = tris[ti].state;
             if (st >= (uint16_t)f->nstates || f->states[st].origin != RD_SCENE) continue;
+#ifdef CVS2Z_RENDER_DIAG_PROJECTION
+            diag_scene++;
+#endif
             for (vi = 0; vi < 3; vi++) {
                 float z = tris[ti].v[vi].z;
+#ifdef CVS2Z_RENDER_DIAG_PROJECTION
+                diag_z_vertices++;
+                if (z > 0.0f && z < 0.000244140625f) diag_z_small++;
+                if (!(z >= RD_GLES_NEAR_Z && z <= 1e30f)) diag_z_reject++;
+#endif
                 if (z >= RD_GLES_NEAR_Z && z < 1e30f) {
                     if (z < scene_z_min) scene_z_min = z;
                     if (z > scene_z_max) scene_z_max = z;
@@ -468,6 +489,57 @@ void cvs2_rd_gles_draw_frame(const RD_FRAME *f, const uint32_t *palette)
         glEnable(GL_DEPTH_TEST);
     }
 
+#ifdef CVS2Z_RENDER_DIAG_SCREEN_SCENE
+    {
+        static const GLubyte solid[RD_LISTS][3] = {
+            { 32, 96, 255 }, { 0, 255, 0 }, { 255, 48, 32 }
+        };
+        glMatrixMode(GL_PROJECTION);
+        glLoadIdentity();
+        glOrthox(0, 640 << 16, 480 << 16, 0, -(1 << 16), 1 << 16);
+        glMatrixMode(GL_MODELVIEW);
+        glLoadIdentity();
+        glDisable(GL_BLEND);
+        glDisable(GL_ALPHA_TEST);
+        glDisable(GL_TEXTURE_2D);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_DEPTH_TEST);
+        glDepthMask((GLboolean)0);
+        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        for (list = 0; list < RD_LISTS; list++) {
+            const RD_TRI *tris = f->tris[list];
+            for (i = 0; tris != NULL && i < f->ntris[list]; i++) {
+                const RD_TRI *t = &tris[i];
+                const RD_STATE *s;
+                static RD_GLES_CLIP_VERTEX clipped[RD_GLES_CLIP_CAP];
+                int clipped_n, draw_n = 0, fan, j;
+                if (t->state >= (uint16_t)f->nstates) continue;
+                s = &f->states[t->state];
+                if (s->origin != RD_SCENE) continue;
+                clipped_n = rd_gles_clip_scene_triangle(t, s, clipped);
+                if (clipped_n < 3) continue;
+                for (fan = 1; fan < clipped_n - 1; fan++) {
+                    int source[3] = { 0, fan, fan + 1 };
+                    for (j = 0; j < 3; j++) {
+                        const RD_GLES_CLIP_VERTEX *p = &clipped[source[j]];
+                        xyz[draw_n * 3 + 0] = (GLfixed)(p->x * 65536.0f);
+                        xyz[draw_n * 3 + 1] = (GLfixed)(p->y * 65536.0f);
+                        xyz[draw_n * 3 + 2] = 0;
+                        rgba[draw_n * 4 + 0] = solid[list][0];
+                        rgba[draw_n * 4 + 1] = solid[list][1];
+                        rgba[draw_n * 4 + 2] = solid[list][2];
+                        rgba[draw_n * 4 + 3] = 255;
+                        draw_n++;
+                    }
+                }
+                glVertexPointer(3, GL_FIXED, 0, xyz);
+                glColorPointer(4, GL_UNSIGNED_BYTE, 0, rgba);
+                glDrawArrays(GL_TRIANGLES, 0, draw_n);
+            }
+        }
+    }
+#endif
+
     for (list = 0; list < RD_LISTS; list++) {
         const RD_TRI *tris = f->tris[list];
         int n = f->ntris[list];
@@ -486,9 +558,26 @@ void cvs2_rd_gles_draw_frame(const RD_FRAME *f, const uint32_t *palette)
                 continue;
             }
             s = &f->states[t->state];
+#ifdef CVS2Z_RENDER_DIAG_SCREEN_SCENE
+            if (s->origin == RD_SCENE) continue;
+#endif
             if (s->origin == RD_SCENE) {
                 clipped_n = rd_gles_clip_scene_triangle(t, s, clipped);
+#ifdef CVS2Z_RENDER_DIAG_PROJECTION
+                if (clipped_n < 3) {
+                    diag_rejected++;
+                    continue;
+                }
+                diag_kept++;
+                for (v = 0; v < clipped_n; v++) {
+                    if (clipped[v].x < diag_min_x) diag_min_x = clipped[v].x;
+                    if (clipped[v].x > diag_max_x) diag_max_x = clipped[v].x;
+                    if (clipped[v].y < diag_min_y) diag_min_y = clipped[v].y;
+                    if (clipped[v].y > diag_max_y) diag_max_y = clipped[v].y;
+                }
+#else
                 if (clipped_n < 3) continue;
+#endif
             }
             if (s->origin == RD_SCENE && !scene_projection) {
                 glMatrixMode(GL_PROJECTION);
@@ -504,6 +593,11 @@ void cvs2_rd_gles_draw_frame(const RD_FRAME *f, const uint32_t *palette)
                 glLoadIdentity();
                 scene_projection = 0;
             }
+#ifdef CVS2Z_RENDER_DIAG_SOLID_SCENE
+            if (s->origin == RD_SCENE) {
+                texname = 0;
+            } else
+#endif
             if (s->tex != NULL) {
                 texname = rd_gles_texture(s->tex, s->palette, s->tex_alpha, palette);
                 if (texname != 0) {
@@ -519,6 +613,16 @@ void cvs2_rd_gles_draw_frame(const RD_FRAME *f, const uint32_t *palette)
                 }
             }
             rd_gles_state(s, list, texname != 0);
+#ifdef CVS2Z_RENDER_DIAG_SOLID_SCENE
+            if (s->origin == RD_SCENE) {
+                glDisable(GL_BLEND);
+                glDisable(GL_ALPHA_TEST);
+                glDisable(GL_TEXTURE_2D);
+                glDisable(GL_CULL_FACE);
+                glDisable(GL_DEPTH_TEST);
+                glDepthMask((GLboolean)0);
+            }
+#endif
             if (s->origin != RD_SCENE) {
                 /* Screen-space lists are painter-ordered after the 3D scene. */
                 glDisable(GL_DEPTH_TEST);
@@ -541,20 +645,39 @@ void cvs2_rd_gles_draw_frame(const RD_FRAME *f, const uint32_t *palette)
                         float y_ndc = 1.0f - p->y / 240.0f;
                         float depth = scene_depth_lo + (p->z - scene_z_min) * scene_depth_scale;
                         float z_ndc;
+                        GLfixed x_fixed, y_fixed, z_fixed, w_fixed;
                         if (depth < 0.0f) depth = 0.0f;
                         if (depth > 1.0f) depth = 1.0f;
                         z_ndc = depth * 2.0f - 1.0f;
-                        xyz[draw_n * 4 + 0] = (GLfixed)(x_ndc * w * 65536.0f);
-                        xyz[draw_n * 4 + 1] = (GLfixed)(y_ndc * w * 65536.0f);
-                        xyz[draw_n * 4 + 2] = (GLfixed)(z_ndc * w * 65536.0f);
-                        xyz[draw_n * 4 + 3] = (GLfixed)(w * 65536.0f);
+                        x_fixed = (GLfixed)(x_ndc * w * 65536.0f);
+                        y_fixed = (GLfixed)(y_ndc * w * 65536.0f);
+                        z_fixed = (GLfixed)(z_ndc * w * 65536.0f);
+                        w_fixed = (GLfixed)(w * 65536.0f);
+#ifdef CVS2Z_RENDER_DIAG_PROJECTION
+                        if (w * 65536.0f < 1.0f) diag_w_sub_lsb++;
+                        if (w_fixed == 0) diag_w_zero++;
+                        if (w_fixed == 0 &&
+                            ((x_ndc < -0.01f || x_ndc > 0.01f) ||
+                             (y_ndc < -0.01f || y_ndc > 0.01f))) diag_xy_zero++;
+#endif
+                        xyz[draw_n * 4 + 0] = x_fixed;
+                        xyz[draw_n * 4 + 1] = y_fixed;
+                        xyz[draw_n * 4 + 2] = z_fixed;
+                        xyz[draw_n * 4 + 3] = w_fixed;
                         uv[draw_n * 2 + 0] = (GLfixed)(p->u * 65536.0f);
                         uv[draw_n * 2 + 1] = (GLfixed)(p->v * 65536.0f);
+#ifdef CVS2Z_RENDER_DIAG_SOLID_SCENE
+                        rgba[draw_n * 4 + 0] = list == RD_TRANS ? 0 : 255;
+                        rgba[draw_n * 4 + 1] = list == RD_PUNCH ? 0 : 255;
+                        rgba[draw_n * 4 + 2] = list == RD_OPAQUE ? 255 : 0;
+                        rgba[draw_n * 4 + 3] = 255;
+#else
                         rgba[draw_n * 4 + 0] = rd_gles_byte(p->color[0]);
                         rgba[draw_n * 4 + 1] = rd_gles_byte(p->color[1]);
                         rgba[draw_n * 4 + 2] = rd_gles_byte(p->color[2]);
                         rgba[draw_n * 4 + 3] = (GLubyte)(texname != 0 && s->shading == RD_MODULATE ? 255 :
                                                           (s->use_alpha ? rd_gles_byte(p->color[3]) : 255));
+#endif
                         draw_n++;
                     }
                 }
@@ -587,6 +710,19 @@ void cvs2_rd_gles_draw_frame(const RD_FRAME *f, const uint32_t *palette)
             }
         }
     }
+#ifdef CVS2Z_RENDER_DIAG_PROJECTION
+    if ((projection_diag_frames++ % 140u) == 0) {
+        DBGPRINTF("cvs2z-proj: frame=%lu scene=%lu keep=%lu reject=%lu zsmall=%lu zbad=%lu/%lu wsub=%lu wzero=%lu xyzero=%lu bbox=%d,%d-%d,%d z=%08lx..%08lx",
+                  (unsigned long)projection_diag_frames, (unsigned long)diag_scene,
+                  (unsigned long)diag_kept, (unsigned long)diag_rejected,
+                  (unsigned long)diag_z_small, (unsigned long)diag_z_reject,
+                  (unsigned long)diag_z_vertices, (unsigned long)diag_w_sub_lsb,
+                  (unsigned long)diag_w_zero, (unsigned long)diag_xy_zero,
+                  (int)diag_min_x, (int)diag_min_y, (int)diag_max_x, (int)diag_max_y,
+                  (unsigned long)rd_gles_float_bits(scene_z_min),
+                  (unsigned long)rd_gles_float_bits(scene_z_max));
+    }
+#endif
     if (scene_projection) {
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();

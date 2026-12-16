@@ -14,51 +14,108 @@ Legenda de prioridade:
 
 - [x] M0 BREW/EGL/GLES/IHID e M1 com arena DC de 16 MiB, PAK/IFile, ADXF e
   IHID→PDS funcionam no HLE.
-- [x] O jogo chega ao HUD/banner FIGHT via script Start/B1 (~205 s), sem
-  fault, sob `zeebx`.
-- [ ] Cena de luta visualmente correta: o palco fica preto ou distorcido.
+- [x] O jogo chegou ao HUD/banner FIGHT via Start/B1 (~205 s) em um build HLE
+  anterior à correção de pacing; esse tempo não é a cadência do build atual.
+- [x] O timer M1 agora rearma start-to-start: desconta o trabalho do callback
+  do pedido de 28 ms. No HLE, janelas leves de 70 timers mediram ~28.000 µs e
+  `game_waits` igual a timers; 10,016 s virtuais deram 355 timers/356 swaps.
+- [x] No build pós-correção, a rota HLE por `--keys` chegou a combate Ryu vs.
+  Rolento aos 215 s, com HUD/“First Attack”; os lutadores aparecem sobrepostos
+  no centro, sem palco 3D e com seam vertical. Não houve partida completa.
+  Captura: `$CVS2_DATA/cvs2-m0-pacing-profile-215s.bmp`.
+- [x] Cena de luta corrigida no HLE: o stub fraco `sqrtf` (retornando 0)
+  sombreava `libm.a` e zerava `nlUnitVector`/`nlLookAt`; removido, o palco 3D,
+  os lutadores nas posições certas (Ryu à esquerda, Morrigan à direita) e o
+  HUD completo aparecem. Captura default:
+  `$CVS2_DATA/cvs2-m0-default-sqrtfix-215s.bmp`.
 - [ ] Luta completa do início ao fim sem travar.
 - [ ] Áudio do jogo integrado (música e SFX) e verificado por captura.
 - [ ] Validação no Zeebo físico (heap, GLES, input, cadência).
 - [ ] Build/artefato release reprodutível.
-- Fatos de tamanho: `.mod` 23.853.932 B; ELF `.text` 1.895.932 B,
-  `.rodata` 139.208 B, `.data` 240.984 B, `.bss` 21.559.536 B
-  (16 MiB de arena + ~4,78 MB de BSS extra). Contra 32 MiB de heap teórico,
-  restam ~9,7 MB.
+- Fatos de tamanho do build M1 padrão sem smoke: `.mod` 22.880.236 B; ELF
+  `.text` 1.894.924 B, `.rodata` 139.192 B, `.data` 240.984 B,
+  `.bss` 20.585.832 B (16 MiB de arena + 3.808.616 B fora dela). Contra
+  32 MiB de heap teórico, sobram 10.674.196 B (10,18 MiB), ainda sem
+  medir no console físico.
 
 ## P0 — Destravar e medir
 
 - [ ] P0-1. Cena determinística A/B
-  - [ ] Fixar clock/RTC no build Zeebo com o mesmo valor que o Linux aceita
-    em `CVS2_CLOCK` (hoje `syRtcGetDate`/`syRtcInit` são stubs fracos que
-    devolvem 0).
-  - [ ] Trocar input por tempo de parede por input indexado ao frame lógico,
-    no estilo `CVS2_PRESS`.
-  - [ ] Gerar uma captura de referência no port Linux 0.9.7 para um frame N
-    fixo usando `CVS2_FRAMES`/`CVS2_CLOCK`/`CVS2_PRESS`/`CVS2_SHOT`/
-    `CVS2_FREEPLAY`/`CVS2_UNLOCK`/`CVS2_COUNTRY`, e opcionalmente
-    `CVS2_WAV` para o áudio de referência da mesma rota (comandos headless
-    em `docs/data-and-refrun.md`).
-  - [ ] Repetir a mesma cena/script no HLE e comparar quadro e contadores
-    de `RD_FRAME` contra a referência.
+  - [x] Implementar o clock M1 com assinaturas reais `syRtcInit`,
+    `syRtcGetDate(SYS_RTC_DATE*)` e `syRtcDateToCount`. O teste pode receber
+    `CVS2_CLOCK` (segundos Unix UTC, como o Linux); valores fixos ficam em
+    `mem16-clock-<epoch>/` e avançam por `host_time_us()`/frame, não por parede.
+    Zeebx confirmou `946684800` → `2000-01-01 00:00:00`, dow=6, count=1577836800.
+  - [x] Substituir input físico por script de frames `CVS2_PRESS` no build de
+    teste: P1 `start`, direções e `b1`–`b6`, cada evento por 5 frames; o
+    script ignora IHID e fica em diretório com hash próprio. `test-frame-input`
+    passa; no HLE, `100:start` gerou press em frame 100 e release em 105.
+  - [x] Gerar captura Linux 0.9.7 com `CVS2_CLOCK=946684800`, `CVS2_FPS=36`,
+    `CVS2_FRAMES=253`, `CVS2_PRESS=100:start` e `CVS2_SHOT=100,253` (`--dc`,
+    renderer soft). Saída em `$CVS2_DATA/cvs2-linux-ref-fixedclock-100start-253f/`;
+    `frame.log` é o caminho passado a `CVS2_FRAMELOG` e registra hash FNV
+    `2482E08D` no frame 253.
+  - [x] Comparar esse BMP com o HLE de clock/input fixos: Linux apresentou 253
+    frames e o serial HLE registrou 253 `SwapBuffers`. São créditos ATEAM, não
+    luta. Após normalizar BMP 32/24-bit, 295.012/307.200 pixels RGB coincidem;
+    erro absoluto médio por canal 0,0288/255, máximo 1. É uma comparação forte
+    do frame de créditos, não valida renderer de combate.
+  - [x] Repetir no HLE uma captura de boot/menu de 10 s com clock fixo e o
+    mesmo script: dois BMPs finais tiveram SHA-256 idêntico
+    (`3a16aaafdcc8b728778c1846547088e734e81f7a5e9506b3a32573fe4f109801`).
+  - [x] Uma rota HLE pós-fix com `--keys` chegou a combate Ryu vs. Rolento
+    aos 215 s; o frame mostra First Attack, lutadores sobrepostos no centro,
+    stage preto e seam vertical. Captura em
+    `$CVS2_DATA/cvs2-m0-pacing-profile-215s.bmp` (não é A/B determinístico).
+  - [x] No frame normal de `waits=4410`, estado de jogo: `stage_type=4`,
+    `Sys->first_attack=1`, `stage_head=31`, `scene_head=260`, `effect_head=233`;
+    `PLAYER_WORK.xyz.x` foi -91/+100 (16.16), não uma posição coincidente.
+    Diagnóstico RD registrou milhares de `RD_SCENE`, mas isso não explica o pixel.
+  - [x] Em outra rota HLE (`stage_type=6`), 12 works `in_screen` de `list=7`
+    apontavam para `stage_head`. A sonda solid-scene pula FRONT/SPRITE e força
+    cores por lista (RD_TRANS verde); mostrou só formas tipo HUD, sem palco.
+    É uma visualização artificial, não a saída normal do jogo.
+  - [x] Causa do colapso central localizada: `sqrtf` era um stub fraco em
+    `cvs2_game_stubs.c` com protótipo `int(void)` retornando 0; por estar no
+    mesmo objeto, satisfazia o símbolo e impedia puxar o `sqrtf` forte de
+    `libm.a`. `nlUnitVector` via n=0 e não normalizava; em `nlLookAt`, `f` e
+    `u` ficavam escalados pela distância da câmera (~720) enquanto `r` caía no
+    fallback `(1,0,0)`; `nl_cnv_proj_pers` estava correta. Efeito: x da cena
+    comprimido ~720× em torno de 320 px (histograma diagnóstico: 87–93% dos
+    vértices em x∈[240,400)), enquanto y/HUD (RD_FRONT) ficavam corretos.
+  - [x] Removido o stub de `sqrtf`; o ELF passa a ter `sqrtf` de `libm.a`
+    (`T sqrtf` → `__ieee754_sqrtf`). Também saíram os stubs fracos de
+    `sprintf`/`vsprintf`/`abs`/`strcat`/`strchr`/`strcspn`/`strncpy`/`strstr`,
+    substituídos por implementações em `cvs2_brew_libc_probe.c` (formatter
+    mínimo com largura/precisão/flags). Captura default de 215 s mostra palco
+    de deserto 3D, Ryu/Morrigan separados e HUD completo.
+  - [ ] Capturar uma luta fixa no Linux e no HLE, alinhar o mesmo frame lógico e
+    comparar a imagem. `CVS2_FRAMELOG` traz hash/perf/I/O, não contadores `RD_FRAME`;
+    a comparação desses contadores segue aberta.
+
   - Critério de pronto: duas execuções no HLE chegam ao mesmo palco,
     personagens e frame; a troca de um parâmetro do renderer produz diff
     atribuível, não uma cena nova.
 
 - [ ] P0-2. Pacing e telemetria de quadro
-  - [ ] Confirmar quantos `nlWaitVSync`/passos o jogo consome por quadro
-    (`game_probe_frame`) antes de mudar o período.
-  - [ ] Corrigir o agendador: hoje `m0_schedule(28 ms)` é chamado no fim do
-    callback; o período precisa contar do início do tique (o SA1 já provou
-    que rearmar no fim soma trabalho + período).
-  - [ ] Usar acumulador de fração para ~60 Hz (16,17,17,16 ms) se a lógica
-    do CvS2 pedir um passo por quadro; registrar Hz lógico e Hz apresentado
-    separadamente.
-  - [ ] Adicionar telemetria a cada ~2 s: ms de jogo, ms de GL, ms de swap,
-    quadros na janela, período médio pedido do timer e tiques; usar timer
-    próprio do applet (`GETUPTIMEMS` retorna 0 no `.mod`).
-  - Critério de pronto: log permite dizer se o limitador é pacing, CPU do
-    jogo ou submissão GL, com o período pedido e o efetivo.
+  - [x] Confirmar no HLE que `game_probe_frame_count()` cresce uma vez por
+    timer: em cinco janelas de 70 callbacks, `timers=70` e `game_waits=70`.
+  - [x] Corrigir o agendador para período start-to-start: o callback mede
+    `GETUPTIMEMS()` no início e rearma com `max(1, 28 ms - trabalho do callback)`.
+    O pedido continua 28 ms; não mudei para 60 Hz.
+  - [x] Adicionar telemetria de timer a cada 70 callbacks: ticks, swaps,
+    waits do jogo, tempo da janela, período médio medido e período solicitado.
+  - [x] Separar tempo de callback, game step, submissão `cvs2_rd_gles_draw_frame`
+    e `eglSwapBuffers`. No HLE pós-fix, janela da luta em `waits=4410`:
+    70 timers/70 swaps, `avg_period_us=242260`, `work_ms=16913`
+    (`game_ms=1915`, `rd_submit_ms=14439`, `swap_ms=559`). RD submit = custo da
+    função CPU/submissão no HLE, não tempo exclusivo de GPU.
+  - [ ] Reconciliar a lógica DC (~59,94 Hz) com a recomendação do guia de 35 FPS
+    exibidos; não afirmar 60 FPS nem escolher split logic/presentation antes de
+    validar no Zeebo físico. HLE 10,016 s: 355 timers/356 swaps (~35,5/s),
+    média de janela ~28 ms; isso não é medição do console.
+  - Critério de pronto: log permite distinguir período solicitado/efetivo e
+    separar pacing, CPU do jogo, submissão GL e swap, com o limite físico validado.
 
 - [ ] P0-3. Heap físico e orçamento real
   - [ ] Rodar o build atual no Zeebo físico e capturar `GETRAMFREE`
@@ -74,38 +131,49 @@ Legenda de prioridade:
   - Critério de pronto: existe uma medição física, não a inferência do HLE
     (o HLE mostra ~64 MiB livres e não prova o heap de 32 MiB).
 
-- [ ] P0-4. Enxugar BSS de debug
-  - [ ] Remover `smoke_frame` (~969 KB) do build de release; hoje o
-    `cvs2_gles_smoke.o` está sempre linkado no mem16.
-  - [ ] Manter `first_frame` de `rd.c`: ele é o `RD_FRAME` real do jogo,
-    não buffer de diagnóstico; não remover.
-  - [ ] Auditar outros arrays estáticos grandes só se forem de probe/build
-    de teste.
-  - Critério de pronto: `.mod` de release sem `smoke_frame`; margem contra
-    32 MiB atualizada (~969 KB a mais de folga).
+- [x] P0-4. Enxugar BSS de debug
+  - [x] Tirar `smoke_frame` (~969 KB) do build M1 padrão; o objeto
+    `cvs2_gles_smoke.o` só entra em `mem16-smoke`/`mem16-smoke-run`.
+  - [x] Manter `first_frame` de `rd.c`: ele é o `RD_FRAME` real do jogo,
+    não buffer de diagnóstico.
+  - [x] Conferir os maiores símbolos BSS: a frame de smoke está ausente no
+    ELF padrão; `first_frame`, arena e buffers remanescentes pertencem ao jogo,
+    ao PAK ou ao renderer.
+  - Evidência: build padrão 22.880.236 B; build `mem16-smoke` 23.853.932 B;
+    diferença de módulo medida 973.696 B (inclui o BSS de 969.356 B do frame
+    e código/dados do objeto smoke). `AEEMod_Load`=0 e VFP=0 nos dois.
 
-- [ ] P0-5. Fechar o probe de áudio por PAK
-  - [ ] Compilar e rodar `AUDIO_PROBE_PAK` já iniciado no `m0.c`/Makefile.
-  - [ ] Testar com um asset real do `CVS2DISC.PAK` (preferir um ADX ou
-    conversão dele) e registrar `IFile`/PAK + `MMD_BUFFER` + `IMedia`.
-  - Critério de pronto: bytes do PAK chegam ao IMedia e a captura de áudio
-    tem energia; retorno 0 isolado não conta.
+- [x] P0-5. Fechar o probe de áudio por PAK
+  - [x] Adicionar `audio-probe-midi-pak` (PAK reader incluído só nesse
+    build de probe) e exercitar o caminho `CVS2DISC.PAK` → PAK lookup/read
+    via IFile → `MMD_BUFFER` → `AEECLSID_MEDIAMIDI`.
+  - [x] Asset `DPWWW/BGM.MID` do PAK (45.986 B); Zeebx executou 8 s, logou
+    `PAK buffer bytes=45986`, `SetMediaParm rc=0`, `Play rc=0`; captura
+    não silenciosa, mean −26,2 dB / peak −6,1 dB.
+  - Critério de pronto do adaptador: PAK e buffer chegam ao IMedia e captura
+    tem energia. Isto **não** valida a música de luta (`ADX_ST00.BIN`), o
+    mix do jogo nem o console físico.
 
 ## P1 — Vertical slice jogável
 
-- [ ] P1-1. Isolar e corrigir o renderer visual
+- [ ] P1-1. Renderer visual: cena base corrigida, faltam A/B e estado GL
+  - [x] Causa do colapso central localizada e corrigida: o stub fraco `sqrtf`
+    retornava 0 e impediva o `sqrtf` de `libm.a`; `nlUnitVector`/`nlLookAt`
+    geravam matriz de visão com x unitário e y/z ~720× (escala da câmera).
+    Removido o stub; a cena 3D, os lutadores e o HUD renderizam corretamente.
+    Ver P0-1 para os detalhes e capturas.
   - [ ] Diagnosticar o caminho de UV/textura antes de mexer novamente no
     clip global: o probe já viu 2.781/2.784 centroides RGB565 não pretos na
     CPU com UV original, enquanto a saída GL ficava preta e `UV=(0.5,0.5)`
-    expunha cinza.
+    expunha cinza. Reavaliar agora que a cena 3D aparece.
   - [ ] Fazer um quad/triângulo `RD_SCENE` de referência com o mesmo
     estado, paleta e textura do jogo; comparar upload, `uv_mode`/flip,
     clamp, filtro e coordenadas com o esperado.
-  - [ ] Comparar o caminho de projeção atual (guard band, clip em
-    screen-space, mapa de depth e escala de `w`) com o contrato de
-    `rd_gl1.c`/`rd_soft.c` em uma cena fixa, não em capturas diferentes.
-  - [ ] Separar `RD_FRONT`/HUD/sprites do `RD_SCENE` para não misturar
-    falha 3D com falha 2D.
+  - [ ] Comparar a projeção/clip/depth atual com o contrato de
+    `rd_gl1.c`/`rd_soft.c` em uma cena fixa (o `nl_cnv_proj_pers` foi medido
+    e confere com a fórmula; falta A/B de contadores `RD_FRAME`).
+  - [x] Separar `RD_FRONT`/HUD/sprites do `RD_SCENE`: a sonda solid-scene e os
+    histogramas por origem confirmaram que o HUD (FRONT) não era afetado.
   - Critério de pronto: palco + personagens + HUD reconhecíveis no mesmo
     frame de referência; uma mudança de renderer pode ser avaliada por A/B.
 
@@ -234,6 +302,8 @@ Legenda de prioridade:
 - [ ] Não portar AICA/driver de som completo antes de uma luta estável.
 - [ ] Não copiar código do SA1 (licença upstream não declarada); copiar
   somente padrões e lições.
-- [ ] Não usar `GETUPTIMEMS()` para pacing no `.mod` (retorna 0).
+- [ ] Não chamar `GETUPTIMEMS()` no código decompilado do jogo (`.mod`, onde
+  o stub retorna 0); usar no applet BREW quando necessário (M0 já o usa para
+  medir o callback do timer).
 - [ ] Não perder `.mod`/dados/overlays do mesmo build: A/B com artefatos
   misturados não vale.
