@@ -1,0 +1,7 @@
+#ifndef CVS2Z_AUDIO_BID
+#define CVS2Z_AUDIO_BID
+
+/* Private local M0 audio-probe class ID. */
+#define AEECLSID_CVS2Z_AUDIO 0x0BE07C53
+
+#endif

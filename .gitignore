@@ -11,3 +11,42 @@ vmu_save_*
 *.bmp
 *.log
 __pycache__/
+
+# Zeebo port local artifacts
+# Artefatos de build e testes locais
+/build/
+/build-*/
+**/build/
+**/build-*/
+*.o
+*.mod
+*.elf
+*.mif
+*.log
+*.bmp
+*.pyc
+__pycache__/
+
+# Dados de jogo e imagens de disco nunca entram no repositório
+roms/
+disc/
+*.chd
+*.pak
+*.cue
+*.gdi
+
+# Capturas/áudio gerados localmente
+/*.wav
+/*.png
+/*.jpg
+
+# Sistema/editor
+.DS_Store
+Thumbs.db
+*.swp
+
+# Segredos/credenciais locais (nunca versionar)
+.env
+*.key
+*.pem
+id_ed25519*

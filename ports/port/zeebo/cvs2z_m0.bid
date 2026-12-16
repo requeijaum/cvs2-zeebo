@@ -1,0 +1,7 @@
+#ifndef CVS2Z_M0_BID
+#define CVS2Z_M0_BID
+
+/* CvS2 Zeebo bring-up applet; private local test class ID. */
+#define AEECLSID_CVS2Z_M0 0x0BE07C52
+
+#endif

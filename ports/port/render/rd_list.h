@@ -10,7 +10,7 @@
 #include "rd.h"
 
 #define RD_LISTS 3
-#if defined(__3DS__) || defined(__PSP__)
+#if defined(__3DS__) || defined(__PSP__) || defined(CVS2_ZEEBO)
 /* the frame's triangles, the lists sharing them by their recent use, a full part growing into the rest: an Old
    3DS's heap has no room for each list's most at once, nor the PSP's for two frames of them (the game sends at most
    about 3800 a frame) */

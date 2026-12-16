@@ -1,0 +1,12 @@
+# Produtos de build/probe deste port (normalmente OUT aponta para fora do repo)
+/build/
+build-*/
+*.o
+*.mod
+*.elf
+*.mif
+*.log
+*.bmp
+*.wav
+*.pyc
+__pycache__/

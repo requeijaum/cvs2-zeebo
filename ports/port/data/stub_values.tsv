@@ -8,3 +8,4 @@ buMakeBackupFileImage	the arcade's VMS card, as above
 buMountDisk	the arcade's VMS card, as above
 buSaveFile	the arcade's VMS card, as above
 buUnmount	the arcade's VMS card, as above
+isdigit	ARM host build has no libc object; gen_host only sees the chat-colour test in net_chat.c and creates a 0 stub. The Zeebo build must provide a real ASCII isdigit (or patch the generated stub out) before chat UI.
